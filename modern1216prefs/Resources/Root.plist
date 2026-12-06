@@ -147,11 +147,11 @@
 			<string>Yazı Tipi</string>
 			<key>validTitles</key>
 			<array>
-				<string>SF Pro (iOS 16 varsayılan)</string>
-				<string>SF Rounded benzeri</string>
-				<string>New York (serif) benzeri</string>
-				<string>SF Condensed benzeri</string>
-				<string>SF Mono benzeri</string>
+				<string>SF Pro (sistem)</string>
+				<string>SF Pro Rounded</string>
+				<string>New York (serif)</string>
+				<string>SF Compact</string>
+				<string>SF Mono</string>
 			</array>
 			<key>validValues</key>
 			<array>

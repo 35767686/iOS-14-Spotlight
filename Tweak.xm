@@ -294,7 +294,7 @@ static UIColor *ClockColor(void) {
 #pragma mark - Ozel fontlar (SF Pro Rounded, New York vb.)
 
 static NSMutableArray<NSString *> *gCustomFontNames;
-static NSString *const kFontDir = @"/Library/Application Support/Modern1216/Fonts";
+static NSString *const kFontDir = @"/Library/Modern1216/Fonts";
 
 // Klasordeki .otf/.ttf/.ttc dosyalarini SpringBoard icin kaydet
 static void RegisterCustomFonts(void) {
@@ -366,13 +366,13 @@ static UIFont *ClockFont(CGFloat size, UIFont *current) {
     UIFont *font = nil;
 
     if ([f isEqualToString:@"rounded"]) {
-        font = CustomFont(@"Rounded", w, size);
+        font = CustomFont(@"SFProRounded", w, size);
         if (!font) font = [UIFont fontWithName:@"ArialRoundedMTBold" size:size];
     } else if ([f isEqualToString:@"serif"]) {
-        font = CustomFont(@"NewYork", w, size);
+        font = CustomFont(@"NewYorkExtraLarge", w, size);
         if (!font) font = [UIFont fontWithName:(w >= UIFontWeightSemibold ? @"Georgia-Bold" : @"Georgia") size:size];
     } else if ([f isEqualToString:@"condensed"]) {
-        font = CustomFont(@"Condensed", w, size);
+        font = CustomFont(@"SFCompactDisplay", w, size);
         if (!font) {
             NSString *name;
             if (w <= UIFontWeightThin)          name = @"AvenirNextCondensed-UltraLight";
@@ -384,7 +384,7 @@ static UIFont *ClockFont(CGFloat size, UIFont *current) {
             font = [UIFont fontWithName:name size:size];
         }
     } else if ([f isEqualToString:@"mono"]) {
-        font = CustomFont(@"Mono", w, size);
+        font = CustomFont(@"SFMono", w, size);
         if (!font) font = [UIFont fontWithName:(w >= UIFontWeightSemibold ? @"Menlo-Bold" : @"Menlo-Regular") size:size];
     } else {
         // "sf": gercek SF Pro dosyasi klasordeyse onu kullan, yoksa sistem fontu

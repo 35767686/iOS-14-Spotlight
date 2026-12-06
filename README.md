@@ -15,3 +15,8 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
 
 ## Sorun giderme
 Console / `idevicesyslog` ile `Modern1216` kelimesini filtrele.
+
+## Fontlar
+`layout/Library/Modern1216/Fonts/` icindeki SF Pro Rounded, New York, SF Compact ve SF Mono
+dosyalari Apple'in fontlaridir (yalnizca rakam/harf araligina kucultuldu) ve kisisel kullanim icindir.
+**Bu repoyu PRIVATE (ozel) tut ve .deb dosyasini baskalarina dagitma.**
