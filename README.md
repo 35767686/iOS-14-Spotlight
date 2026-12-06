@@ -18,6 +18,13 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
   Bir yuvaya dokun, asagidan widget sec, "Bitti". Ayni seyler Ayarlar -> Modern1216'da da var.
 - Hava durumu Open-Meteo'dan (anahtarsiz) cekilir; sehri Ayarlar'dan yaz.
 
+## 3.4.1 degisiklikleri
+- **Saat kalinlik animasyonu hizlandi ve yumusadi:** 0.38 sn, CADisplayLink ile 60 fps; fontlar onbellekte
+  (eskiden her karede font dosyalari taraniyordu); animasyon sirasinda widget'lar yeniden kurulmuyor.
+- **AOD:** `setBacklightFactor:source:` yaninda `_animateBacklightToFactor:duration:source:silently:completion:`
+  da baglandi. Console'da (`Modern1216` filtresi) `AOD: ... baglandi` satirlari, `SBBacklightController ...`
+  metod listesi ve `hasBlankedScreen=` satirlari gorunur; AOD calismazsa bunlari gonder.
+
 ## 3.4.0 degisiklikleri
 - **Saat kalinlik animasyonu:** ekran uyaninca / kilit ekrani gorununce saat ince fonttan ayardaki kalinliga
   yavasca kalinlasir (Ayarlar -> "Saat Kalinlik Animasyonu").

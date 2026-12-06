@@ -10,6 +10,8 @@
 #import <CoreText/CoreText.h>
 #import <substrate.h>
 #import <notify.h>
+#import <string.h>
+#import <strings.h>
 #import "M12Widgets.h"
 
 static NSString *const kPrefsDomain = @"com.4nn0y3dd.modern1216";
@@ -48,6 +50,7 @@ static BOOL     gCCRound       = YES;  // Kontrol Merkezi kutulari daha yuvarlak
 static BOOL     gSpotRound     = YES;  // Spotlight arama cubugu hap seklinde
 static BOOL     gKeyHaptic     = YES;  // klavye titresimi
 static double   gAnimWeight    = -99;  // saat kalinlik animasyonu sirasinda gecerli kalinlik
+static BOOL     gWeightAnimating = NO;
 
 static CFTimeInterval gLastBounce  = 0;
 static CFTimeInterval gLastGesture = 0;
@@ -559,9 +562,34 @@ static UIFont *FontFor(NSString *f, UIFontWeight w, CGFloat size) {
     return font ?: [UIFont systemFontOfSize:size weight:w];
 }
 
+// Font olusturmak (ozellikle klasordeki fontlari taramak) pahali: sonuclari onbellekte tut
+static NSMutableDictionary *gClockFontCache;
+static NSString *gClockFontCacheSig;
+
 static UIFont *ClockFont(CGFloat size, UIFont *current) {
-    UIFontWeight w = (gAnimWeight > -50) ? (UIFontWeight)gAnimWeight : WeightFor(gClockWeight);
-    return FontFor(gClockFont, w, size);
+    NSString *sig = [NSString stringWithFormat:@"%@|%.2f", gClockFont, size];
+    if (![sig isEqualToString:gClockFontCacheSig]) {
+        gClockFontCache = [NSMutableDictionary dictionary];
+        gClockFontCacheSig = sig;
+    }
+    NSString *key;
+    UIFontWeight w;
+    if (gAnimWeight > -50) {   // animasyon: agirligi 41 basamaga yuvarla
+        const double lo = UIFontWeightUltraLight, hi = UIFontWeightBlack;
+        int q = (int)lround((gAnimWeight - lo) / (hi - lo) * 40.0);
+        q = MAX(0, MIN(40, q));
+        w = (UIFontWeight)(lo + q / 40.0 * (hi - lo));
+        key = [NSString stringWithFormat:@"a%d", q];
+    } else {
+        w = WeightFor(gClockWeight);
+        key = [@"s" stringByAppendingString:gClockWeight ?: @""];
+    }
+    UIFont *f = gClockFontCache[key];
+    if (!f) {
+        f = FontFor(gClockFont, w, size);
+        if (f) gClockFontCache[key] = f;
+    }
+    return f;
 }
 
 static id SafeValue(id obj, NSString *key) {
@@ -1011,6 +1039,7 @@ static void StartWeightAnim(void);
 - (void)layoutSubviews {
     %orig;
     gDateView = self;
+    if (gWeightAnimating) { ApplyClockStyle(self); return; }   // animasyon sirasinda widget'lari yeniden kurma
     ApplyLockScreen(self);
 }
 %end
@@ -1027,28 +1056,60 @@ static void StartWeightAnim(void);
 
 #pragma mark - Saat kalinlik animasyonu (iOS 16 uyanis)
 
-static NSTimer *gWeightTimer;
+// CADisplayLink ile 60 fps; font onbellekte oldugu icin her karede sadece setFont + yerlesim
+@interface M12WeightDriver : NSObject
++ (instancetype)shared;
+- (void)start;
+@end
+
+@implementation M12WeightDriver {
+    CADisplayLink *_link;
+    CFTimeInterval _t0;
+    double _from, _to, _dur;
+}
++ (instancetype)shared {
+    static M12WeightDriver *d;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ d = [[M12WeightDriver alloc] init]; });
+    return d;
+}
+- (void)start {
+    if (!gClockWeightAnim || !gClockEnabled || !gDateView) return;
+    UIFontWeight to = WeightFor(gClockWeight);
+    _from = UIFontWeightThin;
+    _to = to;
+    if (_to <= _from + 0.05) return;
+    _dur = 0.38;
+    _t0 = CACurrentMediaTime();
+    gWeightAnimating = YES;
+    if (!_link) {
+        _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(step:)];
+        [_link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    }
+}
+- (void)finish {
+    [_link invalidate];
+    _link = nil;
+    gAnimWeight = -99;
+    gWeightAnimating = NO;
+    UIView *d = gDateView;
+    if (d) { ApplyClockStyle(d); [d setNeedsLayout]; }
+}
+- (void)step:(CADisplayLink *)l {
+    UIView *d = gDateView;
+    double p = (CACurrentMediaTime() - _t0) / _dur;
+    if (!d || p >= 1.0) { [self finish]; return; }
+    double e = 1.0 - pow(1.0 - p, 2.5);   // hizli baslar, yumusak biter
+    gAnimWeight = _from + (_to - _from) * e;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    ApplyClockStyle(d);
+    [CATransaction commit];
+}
+@end
 
 static void StartWeightAnim(void) {
-    if (!gClockWeightAnim || !gClockEnabled || !gDateView) return;
-    UIFontWeight to = WeightFor(gClockWeight), from = UIFontWeightUltraLight;
-    if (to <= from + 0.05) return;
-    [gWeightTimer invalidate];
-    CFTimeInterval t0 = CACurrentMediaTime(), dur = 0.75;
-    gWeightTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 / 45.0 repeats:YES block:^(NSTimer *t) {
-        UIView *d = gDateView;
-        double p = (CACurrentMediaTime() - t0) / dur;
-        if (!d || p >= 1.0) {
-            gAnimWeight = -99;
-            if (d) ApplyClockStyle(d);
-            [t invalidate];
-            if (gWeightTimer == t) gWeightTimer = nil;
-            return;
-        }
-        double e = 1.0 - pow(1.0 - p, 3.0);   // yavaslayarak biter
-        gAnimWeight = from + (to - from) * e;
-        ApplyClockStyle(d);
-    }];
+    [[M12WeightDriver shared] start];
 }
 
 #pragma mark - Sahte AOD (deneysel)
@@ -1134,20 +1195,56 @@ static void AODShow(void) {
 %end
 %end
 
+%group AODHooks2
+%hook SBBacklightController
+- (void)_animateBacklightToFactor:(float)f duration:(double)d source:(long long)s silently:(BOOL)b completion:(id)c {
+    if (gAODEnabled) {
+        NSLog(@"[Modern1216] _animateBacklightToFactor: %.3f", f);
+        if (f <= 0.001f) {
+            AODShow();
+            %orig((float)MAX(0.02, MIN(gAODBrightness, 0.4)), d, s, b, c);
+            return;
+        }
+        if (f > 0.3f) AODHide();
+    }
+    %orig;
+}
+%end
+%end
+
+static BOOL FirstArgIsFloat(Class c, SEL s, unsigned int argc) {
+    Method m = class_getInstanceMethod(c, s);
+    if (!m || method_getNumberOfArguments(m) != argc) return NO;
+    char buf[16] = {0};
+    method_getArgumentType(m, 2, buf, sizeof(buf));
+    return buf[0] == 'f';
+}
+
 static void InitAOD(void) {
     int tok = 0;
     // yedek: ekran acilinca (blanked = 0) AOD'u kapat ve saat animasyonunu baslat
     notify_register_dispatch("com.apple.springboard.hasBlankedScreen", &tok, dispatch_get_main_queue(), ^(int t) {
         uint64_t st = 0;
         notify_get_state(t, &st);
+        NSLog(@"[Modern1216] hasBlankedScreen=%llu", st);
         if (st == 0) { AODHide(); StartWeightAnim(); }
     });
     Class c = objc_getClass("SBBacklightController");
-    if (c && class_getInstanceMethod(c, @selector(setBacklightFactor:source:))) {
-        %init(AODHooks);
-    } else {
-        NSLog(@"[Modern1216] SBBacklightController setBacklightFactor:source: bulunamadi (AOD calismaz)");
+    BOOL ok = NO;
+    if (c) {
+        // teshis: parlaklikla ilgili metodlari Console'a yaz
+        unsigned int mc = 0;
+        Method *ms = class_copyMethodList(c, &mc);
+        int shown = 0;
+        for (unsigned int i = 0; i < mc && shown < 60; i++) {
+            const char *nm = sel_getName(method_getName(ms[i]));
+            if (strcasestr(nm, "acklight") || strcasestr(nm, "screen")) { NSLog(@"[Modern1216] SBBacklightController %s", nm); shown++; }
+        }
+        if (ms) free(ms);
+        if (FirstArgIsFloat(c, @selector(setBacklightFactor:source:), 4)) { %init(AODHooks); ok = YES; NSLog(@"[Modern1216] AOD: setBacklightFactor:source: baglandi"); }
+        if (FirstArgIsFloat(c, @selector(_animateBacklightToFactor:duration:source:silently:completion:), 7)) { %init(AODHooks2); ok = YES; NSLog(@"[Modern1216] AOD: _animateBacklightToFactor baglandi"); }
     }
+    if (!ok) NSLog(@"[Modern1216] AOD: uygun SBBacklightController metodu bulunamadi (AOD calismaz)");
 }
 
 #pragma mark - Dock (iOS 16) / Kontrol Merkezi
