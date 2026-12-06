@@ -1,9 +1,9 @@
 Package: com.example.spotlightbounce
 Name: SpotlightBounce
-Depends: mobilesubstrate, firmware (>= 12.0)
-Version: 1.0.0
+Depends: mobilesubstrate, preferenceloader, firmware (>= 12.0)
+Version: 1.1.0
 Architecture: iphoneos-arm
-Description: Spotlight acilirken bounce (yaylanma) efekti ekler
+Description: Spotlight acilirken ayarlanabilir bounce (yaylanma) efekti ekler
 Maintainer: you
 Author: you
 Section: Tweaks

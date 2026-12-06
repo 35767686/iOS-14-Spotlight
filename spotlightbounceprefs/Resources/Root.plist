@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Genel</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.example.spotlightbounce/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.example.spotlightbounce</string>
+			<key>key</key>
+			<string>enabled</string>
+			<key>label</key>
+			<string>Etkin</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Düşük değer = daha fazla zıplama. 1.0 = zıplamaz.</string>
+			<key>label</key>
+			<string>Sönüm (Damping)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.example.spotlightbounce/prefschanged</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>0.45</real>
+			<key>defaults</key>
+			<string>com.example.spotlightbounce</string>
+			<key>isContinuous</key>
+			<false/>
+			<key>key</key>
+			<string>damping</string>
+			<key>max</key>
+			<real>1.0</real>
+			<key>min</key>
+			<real>0.1</real>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Spotlight bu boyuttan başlayıp normal boyuta yaylanır. Küçük değer = daha belirgin efekt.</string>
+			<key>label</key>
+			<string>Başlangıç Boyutu</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.example.spotlightbounce/prefschanged</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>0.92</real>
+			<key>defaults</key>
+			<string>com.example.spotlightbounce</string>
+			<key>isContinuous</key>
+			<false/>
+			<key>key</key>
+			<string>startScale</string>
+			<key>max</key>
+			<real>1.0</real>
+			<key>min</key>
+			<real>0.5</real>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Değişiklikler anında uygulanır, respring gerekmez. Ana ekranda aşağı çekerek deneyin.</string>
+			<key>label</key>
+			<string>Süre (saniye)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.example.spotlightbounce/prefschanged</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>0.75</real>
+			<key>defaults</key>
+			<string>com.example.spotlightbounce</string>
+			<key>isContinuous</key>
+			<false/>
+			<key>key</key>
+			<string>duration</string>
+			<key>max</key>
+			<real>2.0</real>
+			<key>min</key>
+			<real>0.1</real>
+			<key>showValue</key>
+			<true/>
+		</dict>
+	</array>
+	<key>title</key>
+	<string>SpotlightBounce</string>
+</dict>
+</plist>

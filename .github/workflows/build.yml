@@ -20,10 +20,12 @@ jobs:
           git clone --recursive --depth=1 https://github.com/theos/theos.git "$HOME/theos"
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
 
-      - name: Download iOS SDK
+      - name: Download iOS SDKs
         run: |
           git clone --depth=1 https://github.com/theos/sdks.git "$HOME/sdks"
-          cp -R "$HOME/sdks/iPhoneOS14.5.sdk" "$HOME/theos/sdks/"
+          mkdir -p "$HOME/theos/sdks"
+          cp -R "$HOME"/sdks/*.sdk "$HOME/theos/sdks/"
+          ls "$HOME/theos/sdks"
 
       - name: Build .deb
         run: gmake package FINALPACKAGE=1
