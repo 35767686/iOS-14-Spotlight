@@ -5,6 +5,7 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import <substrate.h>
 
 static NSString *const kPrefsDomain = @"com.4nn0y3dd.modern1216";
@@ -18,7 +19,8 @@ static CGFloat gScale    = 0.92;
 static CGFloat gDuration = 0.75;
 
 static BOOL     gClockEnabled   = YES;
-static NSString *gClockFont     = @"default";
+static NSString *gClockFont     = @"sf";
+static NSString *gClockWeight   = @"bold";
 static NSString *gClockColor    = @"default";
 static NSString *gClockHex      = @"FFFFFF";
 static CGFloat  gClockScale     = 1.0;
@@ -31,6 +33,9 @@ static __weak UIViewController *gSearchVC = nil;
 static __weak UIView *gDateView = nil;
 
 @interface SBSearchViewController : UIViewController
+@end
+
+@interface SBFLockScreenDateView : UIView
 @end
 
 #pragma mark - Ayarlari oku
@@ -78,7 +83,8 @@ static void LoadPrefs(void) {
     gDuration = MIN(MAX(PrefDouble(CFSTR("duration"), 0.75), 0.1), 2.0);
 
     gClockEnabled   = PrefBool(CFSTR("clockEnabled"), YES);
-    gClockFont      = PrefString(CFSTR("clockFont"), @"default");
+    gClockFont      = PrefString(CFSTR("clockFont"), @"sf");
+    gClockWeight    = PrefString(CFSTR("clockWeight"), @"bold");
     gClockColor     = PrefString(CFSTR("clockColor"), @"default");
     gClockHex       = PrefString(CFSTR("clockHex"), @"FFFFFF");
     gClockScale     = MIN(MAX(PrefDouble(CFSTR("clockScale"), 1.0), 0.8), 1.5);
@@ -273,17 +279,41 @@ static UIColor *ClockColor(void) {
     return ColorFromHex(map[c]);
 }
 
+static UIFontWeight WeightFor(NSString *w) {
+    NSDictionary *m = @{
+        @"ultralight": @(UIFontWeightUltraLight), @"thin":     @(UIFontWeightThin),
+        @"light":      @(UIFontWeightLight),      @"regular":  @(UIFontWeightRegular),
+        @"medium":     @(UIFontWeightMedium),     @"semibold": @(UIFontWeightSemibold),
+        @"bold":       @(UIFontWeightBold),       @"heavy":    @(UIFontWeightHeavy),
+        @"black":      @(UIFontWeightBlack)
+    };
+    NSNumber *n = m[w];
+    return n ? (UIFontWeight)[n doubleValue] : UIFontWeightBold;
+}
+
+// iOS 16 saat yazi tiplerine en yakin iOS 12 fontlari
 static UIFont *ClockFont(CGFloat size, UIFont *current) {
+    UIFontWeight w = WeightFor(gClockWeight);
     NSString *f = gClockFont;
     NSString *name = nil;
-    if ([f isEqualToString:@"bold"])      return [UIFont systemFontOfSize:size weight:UIFontWeightHeavy];
-    if ([f isEqualToString:@"thin"])      name = @"HelveticaNeue-UltraLight";
-    else if ([f isEqualToString:@"rounded"])   name = @"ArialRoundedMTBold";
-    else if ([f isEqualToString:@"serif"])     name = @"Georgia-Bold";
-    else if ([f isEqualToString:@"mono"])      name = @"Menlo-Bold";
-    else if ([f isEqualToString:@"condensed"]) name = @"AvenirNextCondensed-Heavy";
+
+    if ([f isEqualToString:@"rounded"]) {
+        name = @"ArialRoundedMTBold";                       // SF Rounded benzeri
+    } else if ([f isEqualToString:@"serif"]) {
+        name = (w >= UIFontWeightSemibold) ? @"Georgia-Bold" : @"Georgia";   // New York benzeri
+    } else if ([f isEqualToString:@"condensed"]) {
+        if (w <= UIFontWeightThin)          name = @"AvenirNextCondensed-UltraLight";
+        else if (w <= UIFontWeightRegular)  name = @"AvenirNextCondensed-Regular";
+        else if (w <= UIFontWeightMedium)   name = @"AvenirNextCondensed-Medium";
+        else if (w <= UIFontWeightSemibold) name = @"AvenirNextCondensed-DemiBold";
+        else if (w <= UIFontWeightBold)     name = @"AvenirNextCondensed-Bold";
+        else                                name = @"AvenirNextCondensed-Heavy";
+    } else if ([f isEqualToString:@"mono"]) {
+        name = (w >= UIFontWeightSemibold) ? @"Menlo-Bold" : @"Menlo-Regular";  // SF Mono benzeri
+    }
+
     UIFont *font = name ? [UIFont fontWithName:name size:size] : nil;
-    return font ?: [current fontWithSize:size];   // varsayilan: sadece boyut
+    return font ?: [UIFont systemFontOfSize:size weight:w];  // SF Pro (agirlik secilebilir)
 }
 
 static id SafeValue(id obj, NSString *key) {
@@ -295,9 +325,12 @@ static const void *kBaseSizeKey = &kBaseSizeKey;
 static void ApplyColor(id label, UIColor *color) {
     if (!label || !color) return;
     if ([label respondsToSelector:@selector(setTextColor:)]) {
-        UIColor *cur = [label respondsToSelector:@selector(textColor)] ? [label textColor] : nil;
-        if (!cur || !CGColorEqualToColor(cur.CGColor, color.CGColor)) {
-            [label setTextColor:color];
+        UIColor *cur = nil;
+        if ([label respondsToSelector:@selector(textColor)]) {
+            cur = ((UIColor *(*)(id, SEL))objc_msgSend)(label, @selector(textColor));
+        }
+        if (![cur isKindOfClass:[UIColor class]] || !CGColorEqualToColor(cur.CGColor, color.CGColor)) {
+            ((void (*)(id, SEL, UIColor *))objc_msgSend)(label, @selector(setTextColor:), color);
         }
     }
 }
@@ -309,8 +342,8 @@ static void ApplyClockStyle(UIView *dateView) {
     if (!timeLabel || ![timeLabel respondsToSelector:@selector(font)] ||
         ![timeLabel respondsToSelector:@selector(setFont:)]) return;
 
-    UIFont *cur = [timeLabel font];
-    if (!cur) return;
+    UIFont *cur = ((UIFont *(*)(id, SEL))objc_msgSend)(timeLabel, @selector(font));
+    if (![cur isKindOfClass:[UIFont class]]) return;
 
     NSNumber *base = objc_getAssociatedObject(timeLabel, kBaseSizeKey);
     if (!base) {
@@ -324,7 +357,7 @@ static void ApplyClockStyle(UIView *dateView) {
                    fabs(cur.pointSize - target.pointSize) > 0.1)) {
         UIView *tv = (UIView *)timeLabel;
         CGPoint c = tv.center;
-        [timeLabel setFont:target];
+        ((void (*)(id, SEL, UIFont *))objc_msgSend)(timeLabel, @selector(setFont:), target);
         if ([tv respondsToSelector:@selector(sizeToFit)]) [tv sizeToFit];
         tv.center = CGPointMake(CGRectGetMidX(dateView.bounds), c.y);
         changed = YES;

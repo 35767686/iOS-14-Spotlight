@@ -136,7 +136,7 @@
 			<key>cell</key>
 			<string>PSLinkListCell</string>
 			<key>default</key>
-			<string>default</string>
+			<string>sf</string>
 			<key>defaults</key>
 			<string>com.4nn0y3dd.modern1216</string>
 			<key>detail</key>
@@ -147,23 +147,59 @@
 			<string>Yazı Tipi</string>
 			<key>validTitles</key>
 			<array>
-				<string>Varsayılan (SF)</string>
-				<string>Kalın (SF Heavy)</string>
-				<string>Yuvarlak (Rounded)</string>
-				<string>Serif (New York benzeri)</string>
-				<string>Mono</string>
-				<string>Dar (Condensed)</string>
-				<string>İnce (Thin)</string>
+				<string>SF Pro (iOS 16 varsayılan)</string>
+				<string>SF Rounded benzeri</string>
+				<string>New York (serif) benzeri</string>
+				<string>SF Condensed benzeri</string>
+				<string>SF Mono benzeri</string>
 			</array>
 			<key>validValues</key>
 			<array>
-				<string>default</string>
-				<string>bold</string>
+				<string>sf</string>
 				<string>rounded</string>
 				<string>serif</string>
-				<string>mono</string>
 				<string>condensed</string>
+				<string>mono</string>
+			</array>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<string>bold</string>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>clockWeight</string>
+			<key>label</key>
+			<string>Kalınlık</string>
+			<key>validTitles</key>
+			<array>
+				<string>Çok İnce</string>
+				<string>İnce</string>
+				<string>Hafif</string>
+				<string>Normal</string>
+				<string>Orta</string>
+				<string>Yarı Kalın</string>
+				<string>Kalın</string>
+				<string>Çok Kalın</string>
+				<string>Siyah</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<string>ultralight</string>
 				<string>thin</string>
+				<string>light</string>
+				<string>regular</string>
+				<string>medium</string>
+				<string>semibold</string>
+				<string>bold</string>
+				<string>heavy</string>
+				<string>black</string>
 			</array>
 		</dict>
 		<dict>
