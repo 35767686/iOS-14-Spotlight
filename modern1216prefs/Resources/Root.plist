@@ -315,6 +315,20 @@
 			<string>Tarih Rengi de Değişsin</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>clockDateAbove</string>
+			<key>label</key>
+			<string>Tarih Saatin Üstünde</string>
+		</dict>
+		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>

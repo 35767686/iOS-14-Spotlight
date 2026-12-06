@@ -6,6 +6,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#import <CoreText/CoreText.h>
 #import <substrate.h>
 
 static NSString *const kPrefsDomain = @"com.4nn0y3dd.modern1216";
@@ -25,6 +26,7 @@ static NSString *gClockColor    = @"default";
 static NSString *gClockHex      = @"FFFFFF";
 static CGFloat  gClockScale     = 1.0;
 static BOOL     gClockDateColor = YES;
+static BOOL     gClockDateAbove = YES;
 
 static CFTimeInterval gLastBounce  = 0;
 static CFTimeInterval gLastGesture = 0;
@@ -89,6 +91,7 @@ static void LoadPrefs(void) {
     gClockHex       = PrefString(CFSTR("clockHex"), @"FFFFFF");
     gClockScale     = MIN(MAX(PrefDouble(CFSTR("clockScale"), 1.0), 0.8), 1.5);
     gClockDateColor = PrefBool(CFSTR("clockDateColor"), YES);
+    gClockDateAbove = PrefBool(CFSTR("clockDateAbove"), YES);
 }
 
 static void PrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef u) {
@@ -101,20 +104,29 @@ static void PrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, cons
 #pragma mark - Spotlight animasyonlari
 
 static void CancelSpring(UIView *view) {
-    [view.layer removeAnimationForKey:@"transform"];
+    [view.layer removeAnimationForKey:@"m12bounce"];
 }
 
-// Mevcut boyuttan normal boyuta yaylanarak don (overshoot = bounce)
+// Bounce: boyut ASLA 1.0'in uzerine cikmaz (yoksa ekran kenarlari kesilir).
+// Normal boyuta ulasir, biraz kuculur, tekrar ulasir... (top ziplamasi gibi)
 static void SpringToIdentity(UIView *view) {
     gLastBounce = CACurrentMediaTime();
-    [UIView animateWithDuration:gDuration
-                          delay:0
-         usingSpringWithDamping:gDamping
-          initialSpringVelocity:0.9
-                        options:UIViewAnimationOptionAllowUserInteraction |
-                                UIViewAnimationOptionBeginFromCurrentState
-                     animations:^{ view.transform = CGAffineTransformIdentity; }
-                     completion:nil];
+
+    CGFloat cur = view.transform.a;
+    if (cur < 0.5 || cur > 1.0) cur = MIN(MAX(cur, 0.5), 1.0);
+    view.transform = CGAffineTransformIdentity;
+
+    CGFloat a1 = MIN(MAX((1.0 - gScale) * (1.0 - gDamping) * 1.4, 0.015), 0.08);
+    CGFloat a2 = a1 * 0.4;
+
+    CAKeyframeAnimation *anim = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
+    anim.values   = @[@(cur), @1.0, @(1.0 - a1), @1.0, @(1.0 - a2), @1.0];
+    anim.keyTimes = @[@0.0, @0.28, @0.50, @0.70, @0.85, @1.0];
+    CAMediaTimingFunction *easeIn  = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn];
+    CAMediaTimingFunction *easeOut = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+    anim.timingFunctions = @[easeIn, easeOut, easeIn, easeOut, easeIn];
+    anim.duration = gDuration;
+    [view.layer addAnimation:anim forKey:@"m12bounce"];
 }
 
 // Yedek: kucuk baslayip yaylanarak buyu
@@ -279,6 +291,62 @@ static UIColor *ClockColor(void) {
     return ColorFromHex(map[c]);
 }
 
+#pragma mark - Ozel fontlar (SF Pro Rounded, New York vb.)
+
+static NSMutableArray<NSString *> *gCustomFontNames;
+static NSString *const kFontDir = @"/Library/Application Support/Modern1216/Fonts";
+
+// Klasordeki .otf/.ttf/.ttc dosyalarini SpringBoard icin kaydet
+static void RegisterCustomFonts(void) {
+    gCustomFontNames = [NSMutableArray array];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSArray *files = [fm contentsOfDirectoryAtPath:kFontDir error:nil];
+    for (NSString *file in files) {
+        NSString *ext = file.pathExtension.lowercaseString;
+        if (![ext isEqualToString:@"otf"] && ![ext isEqualToString:@"ttf"] && ![ext isEqualToString:@"ttc"]) continue;
+        NSURL *url = [NSURL fileURLWithPath:[kFontDir stringByAppendingPathComponent:file]];
+        CFErrorRef err = NULL;
+        CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url, kCTFontManagerScopeProcess, &err);
+        if (err) CFRelease(err);
+        CFArrayRef descs = CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)url);
+        if (descs) {
+            for (CFIndex i = 0; i < CFArrayGetCount(descs); i++) {
+                CTFontDescriptorRef d = (CTFontDescriptorRef)CFArrayGetValueAtIndex(descs, i);
+                CFStringRef n = (CFStringRef)CTFontDescriptorCopyAttribute(d, kCTFontNameAttribute);
+                if (n) { [gCustomFontNames addObject:(__bridge NSString *)n]; CFRelease(n); }
+            }
+            CFRelease(descs);
+        }
+    }
+    NSLog(@"[Modern1216] ozel fontlar: %@", gCustomFontNames);
+}
+
+static CGFloat WeightScoreFromName(NSString *name) {
+    NSString *n = name.lowercaseString;
+    if ([n containsString:@"ultralight"] || [n containsString:@"ultrathin"]) return UIFontWeightUltraLight;
+    if ([n containsString:@"thin"])      return UIFontWeightThin;
+    if ([n containsString:@"light"])     return UIFontWeightLight;
+    if ([n containsString:@"semibold"] || [n containsString:@"demi"]) return UIFontWeightSemibold;
+    if ([n containsString:@"medium"])    return UIFontWeightMedium;
+    if ([n containsString:@"heavy"])     return UIFontWeightHeavy;
+    if ([n containsString:@"black"])     return UIFontWeightBlack;
+    if ([n containsString:@"bold"])      return UIFontWeightBold;
+    return UIFontWeightRegular;
+}
+
+// Ozel fontlar arasindan anahtar kelimeye uyan ve istenen kalinliga en yakin olani sec
+static UIFont *CustomFont(NSString *key, UIFontWeight w, CGFloat size) {
+    NSString *best = nil;
+    CGFloat bestDiff = 99;
+    for (NSString *n in gCustomFontNames) {
+        if ([n rangeOfString:key options:NSCaseInsensitiveSearch].location == NSNotFound) continue;
+        if ([n rangeOfString:@"italic" options:NSCaseInsensitiveSearch].location != NSNotFound) continue;
+        CGFloat d = fabs(WeightScoreFromName(n) - w);
+        if (d < bestDiff) { bestDiff = d; best = n; }
+    }
+    return best ? [UIFont fontWithName:best size:size] : nil;
+}
+
 static UIFontWeight WeightFor(NSString *w) {
     NSDictionary *m = @{
         @"ultralight": @(UIFontWeightUltraLight), @"thin":     @(UIFontWeightThin),
@@ -291,29 +359,39 @@ static UIFontWeight WeightFor(NSString *w) {
     return n ? (UIFontWeight)[n doubleValue] : UIFontWeightBold;
 }
 
-// iOS 16 saat yazi tiplerine en yakin iOS 12 fontlari
+// iOS 16 saat yazi tipleri: once gercek fontlar (klasorde varsa), yoksa en yakin iOS 12 fontu
 static UIFont *ClockFont(CGFloat size, UIFont *current) {
     UIFontWeight w = WeightFor(gClockWeight);
     NSString *f = gClockFont;
-    NSString *name = nil;
+    UIFont *font = nil;
 
     if ([f isEqualToString:@"rounded"]) {
-        name = @"ArialRoundedMTBold";                       // SF Rounded benzeri
+        font = CustomFont(@"Rounded", w, size);
+        if (!font) font = [UIFont fontWithName:@"ArialRoundedMTBold" size:size];
     } else if ([f isEqualToString:@"serif"]) {
-        name = (w >= UIFontWeightSemibold) ? @"Georgia-Bold" : @"Georgia";   // New York benzeri
+        font = CustomFont(@"NewYork", w, size);
+        if (!font) font = [UIFont fontWithName:(w >= UIFontWeightSemibold ? @"Georgia-Bold" : @"Georgia") size:size];
     } else if ([f isEqualToString:@"condensed"]) {
-        if (w <= UIFontWeightThin)          name = @"AvenirNextCondensed-UltraLight";
-        else if (w <= UIFontWeightRegular)  name = @"AvenirNextCondensed-Regular";
-        else if (w <= UIFontWeightMedium)   name = @"AvenirNextCondensed-Medium";
-        else if (w <= UIFontWeightSemibold) name = @"AvenirNextCondensed-DemiBold";
-        else if (w <= UIFontWeightBold)     name = @"AvenirNextCondensed-Bold";
-        else                                name = @"AvenirNextCondensed-Heavy";
+        font = CustomFont(@"Condensed", w, size);
+        if (!font) {
+            NSString *name;
+            if (w <= UIFontWeightThin)          name = @"AvenirNextCondensed-UltraLight";
+            else if (w <= UIFontWeightRegular)  name = @"AvenirNextCondensed-Regular";
+            else if (w <= UIFontWeightMedium)   name = @"AvenirNextCondensed-Medium";
+            else if (w <= UIFontWeightSemibold) name = @"AvenirNextCondensed-DemiBold";
+            else if (w <= UIFontWeightBold)     name = @"AvenirNextCondensed-Bold";
+            else                                name = @"AvenirNextCondensed-Heavy";
+            font = [UIFont fontWithName:name size:size];
+        }
     } else if ([f isEqualToString:@"mono"]) {
-        name = (w >= UIFontWeightSemibold) ? @"Menlo-Bold" : @"Menlo-Regular";  // SF Mono benzeri
+        font = CustomFont(@"Mono", w, size);
+        if (!font) font = [UIFont fontWithName:(w >= UIFontWeightSemibold ? @"Menlo-Bold" : @"Menlo-Regular") size:size];
+    } else {
+        // "sf": gercek SF Pro dosyasi klasordeyse onu kullan, yoksa sistem fontu
+        font = CustomFont(@"SFPro-", w, size);
+        if (!font) font = CustomFont(@"SFProDisplay", w, size);
     }
-
-    UIFont *font = name ? [UIFont fontWithName:name size:size] : nil;
-    return font ?: [UIFont systemFontOfSize:size weight:w];  // SF Pro (agirlik secilebilir)
+    return font ?: [UIFont systemFontOfSize:size weight:w];
 }
 
 static id SafeValue(id obj, NSString *key) {
@@ -363,6 +441,25 @@ static void ApplyClockStyle(UIView *dateView) {
         changed = YES;
     }
 
+    // iOS 16 gibi: tarih saatin ustunde
+    if (gClockDateAbove) {
+        UIView *tv = (UIView *)timeLabel;
+        id sub = SafeValue(dateView, @"_dateSubtitleView");
+        if ([sub isKindOfClass:[UIView class]]) {
+            UIView *dv = (UIView *)sub;
+            if (dv.superview == dateView && tv.superview == dateView) {
+                CGRect tf = tv.frame, df = dv.frame;
+                if (CGRectGetMinY(df) > CGRectGetMinY(tf)) {   // tarih altta ise uste al
+                    CGFloat top = tf.origin.y;
+                    df.origin.y = top;
+                    tf.origin.y = top + df.size.height - 10.0;
+                    dv.frame = df;
+                    tv.frame = tf;
+                }
+            }
+        }
+    }
+
     UIColor *color = ClockColor();
     if (color) {
         ApplyColor(timeLabel, color);
@@ -389,6 +486,7 @@ static void ApplyClockStyle(UIView *dateView) {
 
 %ctor {
     LoadPrefs();
+    RegisterCustomFonts();
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                                     NULL, PrefsChanged, kPrefsNotif, NULL,
                                     CFNotificationSuspensionBehaviorCoalesce);
