@@ -1,6 +1,7 @@
 // Modern1216 - yapimci: 4nn0y3dd
 // 1) Spotlight bounce efekti (kaydirirken + birakinca)
-// 2) iOS 16 tarzi kilit ekrani saat ozellestirmesi
+// 2) iOS 16 tarzi kilit ekrani: saat ozellestirmesi, tarih ustte, satir ici widget,
+//    saat altinda widget sirasi, kilit ekraninda uzun basarak duzenleme
 
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
@@ -8,6 +9,7 @@
 #import <objc/message.h>
 #import <CoreText/CoreText.h>
 #import <substrate.h>
+#import "M12Widgets.h"
 
 static NSString *const kPrefsDomain = @"com.4nn0y3dd.modern1216";
 static CFStringRef const kPrefsNotif = CFSTR("com.4nn0y3dd.modern1216/prefschanged");
@@ -27,6 +29,12 @@ static NSString *gClockHex      = @"FFFFFF";
 static CGFloat  gClockScale     = 1.0;
 static BOOL     gClockDateColor = YES;
 static BOOL     gClockDateAbove = YES;
+
+static BOOL     gWidgetsOn  = YES;
+static BOOL     gListShift  = YES;
+static BOOL     gLockEdit   = YES;
+static CGFloat  gWidgetY    = 0;
+static NSString *gInlineType = @"none";
 
 static CFTimeInterval gLastBounce  = 0;
 static CFTimeInterval gLastGesture = 0;
@@ -92,75 +100,149 @@ static void LoadPrefs(void) {
     gClockScale     = MIN(MAX(PrefDouble(CFSTR("clockScale"), 1.0), 0.8), 1.5);
     gClockDateColor = PrefBool(CFSTR("clockDateColor"), YES);
     gClockDateAbove = PrefBool(CFSTR("clockDateAbove"), YES);
+
+    gWidgetsOn  = PrefBool(CFSTR("widgetsEnabled"), YES);
+    gListShift  = PrefBool(CFSTR("widgetListShift"), YES);
+    gLockEdit   = PrefBool(CFSTR("lockEdit"), YES);
+    gWidgetY    = MIN(MAX(PrefDouble(CFSTR("widgetY"), 0), -40), 80);
+    gInlineType = PrefString(CFSTR("inlineWidget"), @"none");
 }
 
 static void PrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef u) {
     LoadPrefs();
     dispatch_async(dispatch_get_main_queue(), ^{
-        [gDateView setNeedsLayout];   // saat ayarlari aninda uygulansin
+        [[NSNotificationCenter defaultCenter] postNotificationName:M12ReloadNotification object:nil];
+        [gDateView setNeedsLayout];   // saat / widget ayarlari aninda uygulansin
     });
 }
 
 #pragma mark - Spotlight animasyonlari
+//
+// Onceki surumlerde butun Spotlight view'i kuculuyordu. Bulanik arka plan da onunla
+// birlikte kuculdugu icin kenarlarda "kesilmis" gibi bosluklar kaliyordu.
+// Simdi arka plan (blur / backdrop) yerinde kalir, sadece icerik (arama cubugu,
+// sonuclar, Vazgec dugmesi) ekranin ortasina dogru kuculur ve boyutu asla 1.0'i gecmez.
 
-static void CancelSpring(UIView *view) {
-    [view.layer removeAnimationForKey:@"m12bounce"];
+static NSString *const kBounceKey = @"m12bounce";
+
+static NSArray<UIView *> *SpotlightTargets(void) {
+    UIView *root = gSearchVC.view;
+    if (!root) return nil;
+    NSMutableArray *out = [NSMutableArray array];
+    for (UIView *s in root.subviews) {
+        NSString *n = NSStringFromClass([s class]);
+        BOOL bg = [s isKindOfClass:[UIVisualEffectView class]] ||
+                  [n rangeOfString:@"Backdrop"   options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                  [n rangeOfString:@"Blur"       options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                  [n rangeOfString:@"Background" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                  [n rangeOfString:@"Dimming"    options:NSCaseInsensitiveSearch].location != NSNotFound;
+        if (bg) continue;
+        [out addObject:s];
+    }
+    return out.count ? out : @[root];
 }
 
-// Bounce: boyut ASLA 1.0'in uzerine cikmaz (yoksa ekran kenarlari kesilir).
-// Normal boyuta ulasir, biraz kuculur, tekrar ulasir... (top ziplamasi gibi)
-static void SpringToIdentity(UIView *view) {
-    gLastBounce = CACurrentMediaTime();
+// "s" boyutunu, ust view'in merkezine gore uygulayan transform
+static CATransform3D ScaleAbout(UIView *v, CGFloat s) {
+    UIView *parent = v.superview;
+    CATransform3D t = CATransform3DIdentity;
+    if (!parent || v == gSearchVC.view) {          // yedek: tum view kendi merkezinden
+        t.m11 = s; t.m22 = s;
+        return t;
+    }
+    CGPoint c = CGPointMake(CGRectGetMidX(parent.bounds), CGRectGetMidY(parent.bounds));
+    CGPoint q = v.center;
+    t.m11 = s; t.m22 = s;
+    t.m41 = (s - 1.0) * (q.x - c.x);
+    t.m42 = (s - 1.0) * (q.y - c.y);
+    return t;
+}
 
-    CGFloat cur = view.transform.a;
+static void SetScale(CGFloat s) {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (UIView *v in SpotlightTargets()) {
+        [v.layer removeAnimationForKey:kBounceKey];
+        v.layer.transform = ScaleAbout(v, s);
+    }
+    [CATransaction commit];
+}
+
+static void CancelSpring(void) {
+    for (UIView *v in SpotlightTargets()) [v.layer removeAnimationForKey:kBounceKey];
+}
+
+// Bounce: boyut ASLA 1.0'in uzerine cikmaz.
+// Normal boyuta ulasir, biraz kuculur, tekrar ulasir... (top ziplamasi gibi)
+static void SpringToIdentity(void) {
+    gLastBounce = CACurrentMediaTime();
+    NSArray<UIView *> *targets = SpotlightTargets();
+    if (!targets.count) return;
+
+    CGFloat cur = targets.firstObject.layer.transform.m11;
     if (cur < 0.5 || cur > 1.0) cur = MIN(MAX(cur, 0.5), 1.0);
-    view.transform = CGAffineTransformIdentity;
 
     CGFloat a1 = MIN(MAX((1.0 - gScale) * (1.0 - gDamping) * 1.4, 0.015), 0.08);
     CGFloat a2 = a1 * 0.4;
-
-    CAKeyframeAnimation *anim = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
-    anim.values   = @[@(cur), @1.0, @(1.0 - a1), @1.0, @(1.0 - a2), @1.0];
-    anim.keyTimes = @[@0.0, @0.28, @0.50, @0.70, @0.85, @1.0];
+    CGFloat scales[6] = { cur, 1.0, 1.0 - a1, 1.0, 1.0 - a2, 1.0 };
+    NSArray *keyTimes = @[@0.0, @0.28, @0.50, @0.70, @0.85, @1.0];
     CAMediaTimingFunction *easeIn  = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn];
     CAMediaTimingFunction *easeOut = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-    anim.timingFunctions = @[easeIn, easeOut, easeIn, easeOut, easeIn];
-    anim.duration = gDuration;
-    [view.layer addAnimation:anim forKey:@"m12bounce"];
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (UIView *v in targets) {
+        NSMutableArray *vals = [NSMutableArray array];
+        for (int i = 0; i < 6; i++) [vals addObject:[NSValue valueWithCATransform3D:ScaleAbout(v, scales[i])]];
+        v.layer.transform = CATransform3DIdentity;     // model: normal boyut
+        CAKeyframeAnimation *anim = [CAKeyframeAnimation animationWithKeyPath:@"transform"];
+        anim.values = vals;
+        anim.keyTimes = keyTimes;
+        anim.timingFunctions = @[easeIn, easeOut, easeIn, easeOut, easeIn];
+        anim.duration = gDuration;
+        [v.layer addAnimation:anim forKey:kBounceKey];
+    }
+    [CATransaction commit];
 }
 
 // Yedek: kucuk baslayip yaylanarak buyu
-static void BounceFromSmall(UIView *view) {
-    if (!gEnabled || !view) return;
+static void BounceFromSmall(void) {
+    if (!gEnabled || !gSearchVC.view) return;
     if (CACurrentMediaTime() - gLastBounce < 0.6) return;
-    CancelSpring(view);
-    view.transform = CGAffineTransformMakeScale(gScale, gScale);
-    SpringToIdentity(view);
+    CancelSpring();
+    SetScale(gScale);
+    SpringToIdentity();
 }
 
 // Kaydirma sirasinda (percent 0..1)
 static void SpotlightPull(double percent) {
-    if (!gEnabled) return;
-    UIView *v = gSearchVC.view;
-    if (!v) return;
+    if (!gEnabled || !gSearchVC.view) return;
     gLastGesture = CACurrentMediaTime();
-    CancelSpring(v);
     CGFloat p = MIN(MAX(percent, 0.0), 1.0);
     // Kaydirirken yarim yola kadar buyur, kalani birakinca yaylanir
-    CGFloat s = gScale + (1.0 - gScale) * 0.5 * p;
-    v.transform = CGAffineTransformMakeScale(s, s);
+    SetScale(gScale + (1.0 - gScale) * 0.5 * p);
 }
 
 static void SpotlightComplete(BOOL showing) {
-    if (!gEnabled) return;
-    UIView *v = gSearchVC.view;
-    if (!v) return;
+    if (!gEnabled || !gSearchVC.view) return;
     gLastGesture = CACurrentMediaTime();
     if (showing) {
-        SpringToIdentity(v);
+        SpringToIdentity();
     } else {
-        CancelSpring(v);
-        [UIView animateWithDuration:0.2 animations:^{ v.transform = CGAffineTransformIdentity; }];
+        NSArray<UIView *> *targets = SpotlightTargets();
+        CGFloat cur = targets.firstObject.layer.transform.m11;
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        for (UIView *v in targets) {
+            [v.layer removeAnimationForKey:kBounceKey];
+            v.layer.transform = CATransform3DIdentity;
+            CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"transform"];
+            a.fromValue = [NSValue valueWithCATransform3D:ScaleAbout(v, MIN(MAX(cur, 0.5), 1.0))];
+            a.toValue = [NSValue valueWithCATransform3D:CATransform3DIdentity];
+            a.duration = 0.2;
+            [v.layer addAnimation:a forKey:kBounceKey];
+        }
+        [CATransaction commit];
     }
 }
 
@@ -261,12 +343,12 @@ static BOOL IsSpotlightVC(UIViewController *vc) {
     if (IsSpotlightVC(self)) {
         if (CACurrentMediaTime() - gLastGesture < 2.0) return;
         NSLog(@"[Modern1216] fallback viewDidAppear: %@", NSStringFromClass([self class]));
-        BounceFromSmall(self.view);
+        BounceFromSmall();
     }
 }
 %end
 
-#pragma mark - Kilit ekrani saati (iOS 16 tarzi)
+#pragma mark - Kilit ekrani renk / font
 
 static UIColor *ColorFromHex(NSString *s) {
     s = [[s stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] uppercaseString];
@@ -289,6 +371,10 @@ static UIColor *ClockColor(void) {
         @"blue":   @"0A84FF", @"purple": @"BF5AF2", @"pink":   @"FF375F"
     };
     return ColorFromHex(map[c]);
+}
+
+static UIColor *ClockTint(void) {
+    return ClockColor() ?: [UIColor whiteColor];
 }
 
 #pragma mark - Ozel fontlar (SF Pro Rounded, New York vb.)
@@ -359,10 +445,8 @@ static UIFontWeight WeightFor(NSString *w) {
     return n ? (UIFontWeight)[n doubleValue] : UIFontWeightBold;
 }
 
-// iOS 16 saat yazi tipleri: once gercek fontlar (klasorde varsa), yoksa en yakin iOS 12 fontu
-static UIFont *ClockFont(CGFloat size, UIFont *current) {
-    UIFontWeight w = WeightFor(gClockWeight);
-    NSString *f = gClockFont;
+// iOS 16 yazi tipleri: once gercek fontlar (klasorde varsa), yoksa en yakin iOS 12 fontu
+static UIFont *FontFor(NSString *f, UIFontWeight w, CGFloat size) {
     UIFont *font = nil;
 
     if ([f isEqualToString:@"rounded"]) {
@@ -394,6 +478,10 @@ static UIFont *ClockFont(CGFloat size, UIFont *current) {
     return font ?: [UIFont systemFontOfSize:size weight:w];
 }
 
+static UIFont *ClockFont(CGFloat size, UIFont *current) {
+    return FontFor(gClockFont, WeightFor(gClockWeight), size);
+}
+
 static id SafeValue(id obj, NSString *key) {
     @try { return [obj valueForKey:key]; } @catch (__unused NSException *e) { return nil; }
 }
@@ -412,6 +500,8 @@ static void ApplyColor(id label, UIColor *color) {
         }
     }
 }
+
+#pragma mark - Kilit ekrani saati (iOS 16 tarzi)
 
 static void ApplyClockStyle(UIView *dateView) {
     if (!gClockEnabled || !dateView) return;
@@ -472,12 +562,200 @@ static void ApplyClockStyle(UIView *dateView) {
     if (changed) NSLog(@"[Modern1216] saat stili uygulandi: %@ %.0f", target.fontName, target.pointSize);
 }
 
+#pragma mark - Tarih satiri + satir ici widget
+
+static const void *kLineKey = &kLineKey;
+static const void *kBarKey  = &kBarKey;
+static const void *kGestKey = &kGestKey;
+
+static void ApplyDateLine(UIView *dateView, UIView *sub) {
+    UILabel *line = objc_getAssociatedObject(dateView, kLineKey);
+    NSString *inl = [gInlineType isEqualToString:@"none"] ? nil : M12InlineText();
+
+    if (!inl.length) {                                  // satir ici widget yok: sistem tarihine don
+        if (line) {
+            [line removeFromSuperview];
+            objc_setAssociatedObject(dateView, kLineKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            sub.hidden = NO;
+        }
+        return;
+    }
+
+    if (!line) {
+        line = [[UILabel alloc] init];
+        line.textAlignment = NSTextAlignmentCenter;
+        line.adjustsFontSizeToFitWidth = YES;
+        line.minimumScaleFactor = 0.7;
+        line.userInteractionEnabled = NO;
+        line.backgroundColor = [UIColor clearColor];
+        objc_setAssociatedObject(dateView, kLineKey, line, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (line.superview != dateView) [dateView addSubview:line];
+
+    line.font = FontFor(gClockFont, UIFontWeightSemibold, 20.0);
+    line.textColor = ClockTint();
+    line.text = [NSString stringWithFormat:@"%@  %@", M12DateString(), inl];
+
+    CGRect f = sub ? sub.frame : CGRectMake(0, 40, dateView.bounds.size.width, 26);
+    f.origin.x = 0;
+    f.size.width = dateView.bounds.size.width;
+    f.size.height = MAX(f.size.height, 26);
+    line.frame = f;
+    sub.hidden = YES;
+}
+
+#pragma mark - Widget sirasi + bildirim listesi kaydirma
+
+static __weak UIView *gListView = nil;
+static CFTimeInterval gListSearchAt = 0;
+
+static UIView *FindListView(UIView *root, UIView *dateView, int depth) {
+    if (depth > 9) return nil;
+    for (UIView *s in root.subviews) {
+        if (s == dateView) continue;
+        NSString *n = NSStringFromClass([s class]);
+        BOOL match = ([n rangeOfString:@"NotificationList"].location != NSNotFound ||
+                      [n rangeOfString:@"CombinedList"].location != NSNotFound) &&
+                     [n rangeOfString:@"Controller"].location == NSNotFound;
+        if (match && ![dateView isDescendantOfView:s]) return s;
+        UIView *r = FindListView(s, dateView, depth + 1);
+        if (r) return r;
+    }
+    return nil;
+}
+
+// Widget sirasi icin yer acmak uzere bildirim listesini asagi kaydir
+static void ShiftList(UIView *dateView, CGFloat shift) {
+    UIView *lv = gListView;
+    if (!lv || !lv.window) {
+        gListView = nil;
+        if (shift == 0 || !dateView.window) return;
+        CFTimeInterval now = CACurrentMediaTime();
+        if (now - gListSearchAt < 1.0) return;
+        gListSearchAt = now;
+        lv = FindListView(dateView.window, dateView, 0);
+        if (!lv) { NSLog(@"[Modern1216] bildirim listesi bulunamadi"); return; }
+        NSLog(@"[Modern1216] bildirim listesi: %@", NSStringFromClass([lv class]));
+        gListView = lv;
+    }
+    CGAffineTransform want = CGAffineTransformMakeTranslation(0, shift);
+    if (!CGAffineTransformEqualToTransform(lv.transform, want)) lv.transform = want;
+}
+
+static void ApplyWidgets(UIView *dateView, UIView *tv, UIView *sub) {
+    M12WidgetBar *bar = objc_getAssociatedObject(dateView, kBarKey);
+
+    if (!gWidgetsOn) {
+        if (bar) {
+            [bar removeFromSuperview];
+            objc_setAssociatedObject(dateView, kBarKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        ShiftList(dateView, 0);
+        return;
+    }
+
+    if (!bar) {
+        bar = [[M12WidgetBar alloc] init];
+        objc_setAssociatedObject(dateView, kBarKey, bar, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (bar.superview != dateView) [dateView addSubview:bar];
+    bar.tint = ClockTint();
+
+    CGSize sz = [M12WidgetBar barSize];
+    CGFloat bottom = tv ? CGRectGetMaxY(tv.frame) : 120.0;
+    if (sub && !gClockDateAbove && CGRectGetMaxY(sub.frame) > bottom) bottom = CGRectGetMaxY(sub.frame);
+    CGFloat y = bottom + (gClockDateAbove ? -4.0 : 6.0) + gWidgetY;
+    bar.frame = CGRectMake((dateView.bounds.size.width - sz.width) / 2.0, y, sz.width, sz.height);
+    bar.hidden = bar.isEmpty;
+
+    ShiftList(dateView, (bar.isEmpty || !gListShift) ? 0 : sz.height + 10.0 + MAX(gWidgetY, 0));
+}
+
+#pragma mark - Kilit ekraninda uzun basinca duzenleme
+
+@interface M12Gate : NSObject <UIGestureRecognizerDelegate>
++ (instancetype)shared;
+@end
+
+@implementation M12Gate
++ (instancetype)shared {
+    static M12Gate *g; static dispatch_once_t t;
+    dispatch_once(&t, ^{ g = [[M12Gate alloc] init]; });
+    return g;
+}
+
+- (void)longPress:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan) return;
+    UIView *dv = gDateView;
+    if (!dv.window || !gLockEdit) return;
+    [M12Editor presentInWindow:dv.window tint:ClockTint()];
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gr shouldReceiveTouch:(UITouch *)touch {
+    UIView *dv = gDateView;
+    UIWindow *w = dv.window;
+    if (!gLockEdit || !w || [M12Editor isShownInWindow:w]) return NO;
+
+    CGRect area = CGRectNull;
+    id tl = SafeValue(dv, @"_timeLabel");
+    NSMutableArray *views = [NSMutableArray array];
+    if ([tl isKindOfClass:[UIView class]]) [views addObject:tl];
+    UIView *line = objc_getAssociatedObject(dv, kLineKey);
+    if (line) [views addObject:line];
+    id sub = SafeValue(dv, @"_dateSubtitleView");
+    if ([sub isKindOfClass:[UIView class]]) [views addObject:sub];
+    UIView *bar = objc_getAssociatedObject(dv, kBarKey);
+    if (bar && !bar.hidden) [views addObject:bar];
+    for (UIView *v in views) {
+        if (!v.superview) continue;
+        area = CGRectUnion(area, [v.superview convertRect:v.frame toView:w]);
+    }
+    if (CGRectIsNull(area)) return NO;
+    area = CGRectInset(area, -16, -16);
+    return CGRectContainsPoint(area, [touch locationInView:w]);
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)a shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)b {
+    return YES;
+}
+@end
+
+static void InstallEditGesture(UIView *dateView) {
+    UIWindow *w = dateView.window;
+    if (!w || objc_getAssociatedObject(w, kGestKey)) return;
+    UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:[M12Gate shared]
+                                                                                     action:@selector(longPress:)];
+    lp.minimumPressDuration = 0.6;
+    lp.cancelsTouchesInView = NO;
+    lp.delaysTouchesBegan = NO;
+    lp.delaysTouchesEnded = NO;
+    lp.delegate = [M12Gate shared];
+    [w addGestureRecognizer:lp];
+    objc_setAssociatedObject(w, kGestKey, lp, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+#pragma mark - Hepsini uygula
+
+static void ApplyLockScreen(UIView *dateView) {
+    if (!dateView) return;
+    ApplyClockStyle(dateView);
+
+    id tl = SafeValue(dateView, @"_timeLabel");
+    id sd = SafeValue(dateView, @"_dateSubtitleView");
+    UIView *tv = [tl isKindOfClass:[UIView class]] ? (UIView *)tl : nil;
+    UIView *sv = [sd isKindOfClass:[UIView class]] ? (UIView *)sd : nil;
+
+    ApplyDateLine(dateView, sv);
+    ApplyWidgets(dateView, tv, sv);
+    InstallEditGesture(dateView);
+}
+
 %group ClockHooks
 %hook SBFLockScreenDateView
 - (void)layoutSubviews {
     %orig;
     gDateView = self;
-    ApplyClockStyle(self);
+    ApplyLockScreen(self);
 }
 %end
 %end
@@ -487,9 +765,18 @@ static void ApplyClockStyle(UIView *dateView) {
 %ctor {
     LoadPrefs();
     RegisterCustomFonts();
+    M12FontProvider = ^UIFont *(CGFloat size, UIFontWeight weight) {
+        return FontFor(gClockFont, weight, size);
+    };
+    M12WidgetsStartServices();
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                                     NULL, PrefsChanged, kPrefsNotif, NULL,
                                     CFNotificationSuspensionBehaviorCoalesce);
+    [[NSNotificationCenter defaultCenter] addObserverForName:M12ReloadNotification object:nil
+                                                       queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification *n) {
+        [gDateView setNeedsLayout];
+    }];
     %init;
     HookGestureMethods();
     if (objc_getClass("SBFLockScreenDateView")) {

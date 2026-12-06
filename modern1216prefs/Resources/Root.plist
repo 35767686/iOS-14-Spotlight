@@ -56,7 +56,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Kaydırırken Spotlight bu boyuttan büyür. Küçük değer = daha belirgin efekt.</string>
+			<string>Kaydırırken Spotlight içeriği bu boyuttan büyür. Arka plan sabit kalır, sadece içerik küçülür. Küçük değer = daha belirgin efekt.</string>
 			<key>label</key>
 			<string>Başlangıç Boyutu</string>
 		</dict>
@@ -301,6 +301,12 @@
 			<true/>
 		</dict>
 		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string></string>
+		</dict>
+		<dict>
 			<key>PostNotification</key>
 			<string>com.4nn0y3dd.modern1216/prefschanged</string>
 			<key>cell</key>
@@ -332,6 +338,488 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
+			<string>Saatin altına iOS 16 gibi widget sırası ekler. Kilit ekranında saate ya da widget'lara UZUN BASARAK da düzenleyebilirsin.</string>
+			<key>label</key>
+			<string>Kilit Ekranı Widget'ları</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>widgetsEnabled</string>
+			<key>label</key>
+			<string>Widget'ları Göster</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>lockEdit</string>
+			<key>label</key>
+			<string>Kilit Ekranında Uzun Basarak Düzenle</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<string>r2s</string>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>widgetLayout</string>
+			<key>label</key>
+			<string>Yerleşim</string>
+			<key>validTitles</key>
+			<array>
+				<string>4 Küçük</string>
+				<string>2 Geniş</string>
+				<string>1 Geniş + 2 Küçük</string>
+				<string>2 Küçük + 1 Geniş</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<string>4s</string>
+				<string>2r</string>
+				<string>r2s</string>
+				<string>2sr</string>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Seçtiğin yerleşimde kaç yuva varsa o kadarı kullanılır (4 Küçük: 4, 2 Geniş: 2, diğerleri: 3).</string>
+			<key>label</key>
+			<string>Yuvalar</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<string>weather</string>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>widgetSlot1</string>
+			<key>label</key>
+			<string>Yuva 1</string>
+			<key>validTitles</key>
+			<array>
+				<string>Boş</string>
+				<string>Pil</string>
+				<string>Tarih</string>
+				<string>Hava Durumu</string>
+				<string>Sonraki Alarm</string>
+				<string>Müzik</string>
+				<string>Depolama</string>
+				<string>Dünya Saati</string>
+				<string>Yıl İlerlemesi</string>
+				<string>Özel Metin</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<string>none</string>
+				<string>battery</string>
+				<string>date</string>
+				<string>weather</string>
+				<string>alarm</string>
+				<string>music</string>
+				<string>storage</string>
+				<string>worldclock</string>
+				<string>yearprogress</string>
+				<string>custom</string>
+			</array>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<string>battery</string>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>widgetSlot2</string>
+			<key>label</key>
+			<string>Yuva 2</string>
+			<key>validTitles</key>
+			<array>
+				<string>Boş</string>
+				<string>Pil</string>
+				<string>Tarih</string>
+				<string>Hava Durumu</string>
+				<string>Sonraki Alarm</string>
+				<string>Müzik</string>
+				<string>Depolama</string>
+				<string>Dünya Saati</string>
+				<string>Yıl İlerlemesi</string>
+				<string>Özel Metin</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<string>none</string>
+				<string>battery</string>
+				<string>date</string>
+				<string>weather</string>
+				<string>alarm</string>
+				<string>music</string>
+				<string>storage</string>
+				<string>worldclock</string>
+				<string>yearprogress</string>
+				<string>custom</string>
+			</array>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<string>date</string>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>widgetSlot3</string>
+			<key>label</key>
+			<string>Yuva 3</string>
+			<key>validTitles</key>
+			<array>
+				<string>Boş</string>
+				<string>Pil</string>
+				<string>Tarih</string>
+				<string>Hava Durumu</string>
+				<string>Sonraki Alarm</string>
+				<string>Müzik</string>
+				<string>Depolama</string>
+				<string>Dünya Saati</string>
+				<string>Yıl İlerlemesi</string>
+				<string>Özel Metin</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<string>none</string>
+				<string>battery</string>
+				<string>date</string>
+				<string>weather</string>
+				<string>alarm</string>
+				<string>music</string>
+				<string>storage</string>
+				<string>worldclock</string>
+				<string>yearprogress</string>
+				<string>custom</string>
+			</array>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<string>none</string>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>widgetSlot4</string>
+			<key>label</key>
+			<string>Yuva 4</string>
+			<key>validTitles</key>
+			<array>
+				<string>Boş</string>
+				<string>Pil</string>
+				<string>Tarih</string>
+				<string>Hava Durumu</string>
+				<string>Sonraki Alarm</string>
+				<string>Müzik</string>
+				<string>Depolama</string>
+				<string>Dünya Saati</string>
+				<string>Yıl İlerlemesi</string>
+				<string>Özel Metin</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<string>none</string>
+				<string>battery</string>
+				<string>date</string>
+				<string>weather</string>
+				<string>alarm</string>
+				<string>music</string>
+				<string>storage</string>
+				<string>worldclock</string>
+				<string>yearprogress</string>
+				<string>custom</string>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>iOS 16'daki gibi tarihin yanında tek satırlık bir widget gösterir.</string>
+			<key>label</key>
+			<string>Satır İçi Widget</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<string>none</string>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>inlineWidget</string>
+			<key>label</key>
+			<string>Satır İçi</string>
+			<key>validTitles</key>
+			<array>
+				<string>Yok</string>
+				<string>Pil</string>
+				<string>Hava Durumu</string>
+				<string>Sonraki Alarm</string>
+				<string>Müzik</string>
+				<string>Depolama</string>
+				<string>Dünya Saati</string>
+				<string>Yıl İlerlemesi</string>
+				<string>Özel Metin</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<string>none</string>
+				<string>battery</string>
+				<string>weather</string>
+				<string>alarm</string>
+				<string>music</string>
+				<string>storage</string>
+				<string>worldclock</string>
+				<string>yearprogress</string>
+				<string>custom</string>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Widget arka planının görünürlüğü ve konumu.</string>
+			<key>label</key>
+			<string>Görünüm</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>widgetBg</string>
+			<key>label</key>
+			<string>Widget Arka Planı</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>0.18</real>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>isContinuous</key>
+			<false/>
+			<key>key</key>
+			<string>widgetAlpha</string>
+			<key>max</key>
+			<real>0.6</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>widgetListShift</string>
+			<key>label</key>
+			<string>Bildirimleri Aşağı Kaydır</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Widget'lar saate çok yakın ya da uzaksa buradan ince ayar yap. Negatif = yukarı, pozitif = aşağı.</string>
+			<key>label</key>
+			<string>Widget Konumu (dikey)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>isContinuous</key>
+			<false/>
+			<key>key</key>
+			<string>widgetY</string>
+			<key>max</key>
+			<integer>80</integer>
+			<key>min</key>
+			<integer>-40</integer>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Şehir adını yaz (örn. Istanbul, Ankara, Berlin). Veri Open-Meteo'dan internetle çekilir.</string>
+			<key>label</key>
+			<string>Hava Durumu</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>autoCapitalizationType</key>
+			<string>None</string>
+			<key>autoCorrectionType</key>
+			<string>No</string>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string>Istanbul</string>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>widgetCity</string>
+			<key>label</key>
+			<string>Şehir</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>widgetFahrenheit</string>
+			<key>label</key>
+			<string>Fahrenheit Kullan</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Saat dilimi adı yaz. Örnek: America/New_York, Europe/London, Asia/Tokyo</string>
+			<key>label</key>
+			<string>Dünya Saati</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>autoCapitalizationType</key>
+			<string>None</string>
+			<key>autoCorrectionType</key>
+			<string>No</string>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string>Europe/London</string>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>widgetTZ</string>
+			<key>label</key>
+			<string>Saat Dilimi</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>'Özel Metin' widget'ında gösterilir (kısa tut, emoji de olur).</string>
+			<key>label</key>
+			<string>Özel Metin</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>autoCapitalizationType</key>
+			<string>None</string>
+			<key>autoCorrectionType</key>
+			<string>No</string>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string>Merhaba</string>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>widgetCustom</string>
+			<key>label</key>
+			<string>Metin</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Saat özelleştirmesini kapattıysan eski hâline dönmesi için respring gerekir.</string>
+			<key>label</key>
+			<string>Uygula</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>respring</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Respring</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
 			<string>Modern1216 • yapımcı: 4nn0y3dd</string>
 		</dict>
 	</array>

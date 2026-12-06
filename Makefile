@@ -6,8 +6,9 @@ INSTALL_TARGET_PROCESSES = SpringBoard
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = Modern1216
-Modern1216_FILES = Tweak.xm
-Modern1216_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
+Modern1216_FILES = Tweak.xm M12Widgets.m
+Modern1216_FRAMEWORKS = UIKit CoreText QuartzCore CoreGraphics Foundation
+Modern1216_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-unused-function
 
 SUBPROJECTS += modern1216prefs
 

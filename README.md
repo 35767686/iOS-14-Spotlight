@@ -4,9 +4,19 @@ Yapimci: **4nn0y3dd**
 
 iOS 12 jailbreak tweak:
 - Spotlight (ana ekranda asagi cekince) bounce / yaylanma efekti
-- iOS 16 tarzi kilit ekrani saat ozellestirmesi (yazi tipi, renk, boyut)
+  (arka plan sabit kalir, sadece icerik kuculup yaylanir)
+- iOS 16 tarzi kilit ekrani saat ozellestirmesi (yazi tipi, renk, boyut, tarih ustte)
+- iOS 16 tarzi kilit ekrani widget'lari (saat altinda sira + tarih yaninda satir ici widget)
 
 Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
+
+## Kilit ekrani widget'lari
+- Yerlesimler: 4 kucuk, 2 genis, 1 genis + 2 kucuk, 2 kucuk + 1 genis
+- Widget'lar: Pil, Tarih, Hava Durumu, Sonraki Alarm, Muzik, Depolama, Dunya Saati, Yil Ilerlemesi, Ozel Metin
+- Satir ici widget: tarihin yaninda tek satirlik widget (iOS 16'daki gibi)
+- **Duzenleme:** kilit ekraninda saate ya da widget'lara **uzun bas** -> duzenleme ekrani acilir.
+  Bir yuvaya dokun, asagidan widget sec, "Bitti". Ayni seyler Ayarlar -> Modern1216'da da var.
+- Hava durumu Open-Meteo'dan (anahtarsiz) cekilir; sehri Ayarlar'dan yaz.
 
 ## Derleme (GitHub Actions)
 1. Repoya push et (`.github` klasoru dahil).
@@ -15,6 +25,9 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
 
 ## Sorun giderme
 Console / `idevicesyslog` ile `Modern1216` kelimesini filtrele.
+- `bildirim listesi bulunamadi`: widget'larin altindaki bildirimler kaymiyor demektir,
+  Ayarlar'dan "Bildirimleri Asagi Kaydir"i kapat ya da dikey konumu ayarla.
+- `SBFLockScreenDateView bulunamadi`: saat/widget kismi baglanamamis.
 
 ## Fontlar
 `layout/Library/Modern1216/Fonts/` icindeki SF Pro Rounded, New York, SF Compact ve SF Mono
