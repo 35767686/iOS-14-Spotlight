@@ -18,6 +18,14 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
   Bir yuvaya dokun, asagidan widget sec, "Bitti". Ayni seyler Ayarlar -> Modern1216'da da var.
 - Hava durumu Open-Meteo'dan (anahtarsiz) cekilir; sehri Ayarlar'dan yaz.
 
+## 3.4.2 degisiklikleri
+- **Saat kalinlik animasyonu** yeniden duzeltildi: CADisplayLink yerine 60 Hz zamanlayici (3.4.0'da calisan yontem),
+  font onbellegi korundu, animasyon sirasindaki yerlesim kisayolu kaldirildi. Console'da `kalinlik animasyonu: a -> b`
+  satiri gorunur; gorunmuyorsa animasyon hic tetiklenmiyordur.
+- **AOD bastan yazildi:** acik durum makinesi (acik / sure doldu), uyanma tespiti iki yoldan (parlaklik hook'u +
+  `hasBlankedScreen` bildirimi), takili kalirsa 1 sn'lik kontrol AOD'u kapatir, kapanirken yumusak solma,
+  **AOD suresi** ayari (varsayilan 5 dk; sonra ekran gercekten kapanir, tekrar AOD acilmaz), 12 saatte AM/PM atilir.
+
 ## 3.4.1 degisiklikleri
 - **Saat kalinlik animasyonu hizlandi ve yumusadi:** 0.38 sn, CADisplayLink ile 60 fps; fontlar onbellekte
   (eskiden her karede font dosyalari taraniyordu); animasyon sirasinda widget'lar yeniden kurulmuyor.
