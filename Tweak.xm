@@ -11,6 +11,7 @@
 #import <substrate.h>
 #import <notify.h>
 #import <string.h>
+#import <float.h>
 #import <strings.h>
 #import "M12Widgets.h"
 
@@ -1068,23 +1069,32 @@ static void WeightFinish(void) {
     if (d) { ApplyClockStyle(d); [d setNeedsLayout]; }
 }
 
-// Ince fonttan ayardaki kalinliga ~0.4 sn'de; font onbellekte oldugu icin her kare hafif
-static void StartWeightAnim(void) {
+// Ekran uyanirken ekran daha yeni aydinlandigi icin animasyon `delay` sn gecikmeyle baslar;
+// bekleme sirasinda saat ince halde durur (kalin -> ince titremesi olmasin).
+// Hedef kalinlik inceyse (Thin/Ultralight) saat "nefes alir": hedeften Regular'a cikip geri doner.
+static void StartWeightAnimAfter(double delay) {
     if (!gClockWeightAnim || !gClockEnabled) return;
     UIView *d = gDateView;
     if (!d) return;
-    double from = UIFontWeightThin, to = WeightFor(gClockWeight);
-    NSLog(@"[Modern1216] kalinlik animasyonu: %.2f -> %.2f", from, to);
-    if (to <= from + 0.05) return;
+    double to = WeightFor(gClockWeight);
+    BOOL pulse = (to <= -0.45);
+    double from = pulse ? to : (double)UIFontWeightUltraLight;
+    NSLog(@"[Modern1216] kalinlik animasyonu: %.2f -> %.2f (%@, gecikme %.2f)", from, to, pulse ? @"nefes" : @"kalinlasma", delay);
     [gWeightTimer invalidate];
-    CFTimeInterval t0 = CACurrentMediaTime(), dur = 0.4;
+    CFTimeInterval t0 = CACurrentMediaTime() + delay, dur = 0.5;
     gWeightAnimating = YES;
+    gAnimWeight = from;
+    ApplyClockStyle(d);
     gWeightTimer = [NSTimer timerWithTimeInterval:1.0 / 60.0 repeats:YES block:^(NSTimer *t) {
         UIView *dv = gDateView;
         double p = (CACurrentMediaTime() - t0) / dur;
         if (!dv || p >= 1.0) { WeightFinish(); return; }
-        double e = 1.0 - pow(1.0 - p, 2.5);   // hizli baslar, yumusak biter
-        gAnimWeight = from + (to - from) * e;
+        if (p < 0.0) p = 0.0;
+        double w;
+        if (pulse) w = to + (0.0 - to) * sin(M_PI * p);
+        else w = from + (to - from) * (1.0 - pow(1.0 - p, 2.5));   // hizli baslar, yumusak biter
+        if (fabs(w - gAnimWeight) < 0.0005) return;
+        gAnimWeight = w;
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
         ApplyClockStyle(dv);
@@ -1092,10 +1102,12 @@ static void StartWeightAnim(void) {
     }];
     [[NSRunLoop mainRunLoop] addTimer:gWeightTimer forMode:NSRunLoopCommonModes];
     // emniyet: ne olursa olsun animasyon durumu takili kalmasin
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((dur + 0.5) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((delay + dur + 0.5) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (gWeightAnimating && CACurrentMediaTime() - t0 > dur) WeightFinish();
     });
 }
+
+static void StartWeightAnim(void) { StartWeightAnimAfter(0.0); }
 
 #pragma mark - Sahte AOD (deneysel)
 
@@ -1111,6 +1123,7 @@ static BOOL gAODExpired = NO;    // sure doldu, ekran gercekten kapali: tekrar A
 static BOOL gSawBlank = NO;      // hasBlankedScreen bildirimi 1 degerini en az bir kez gonderdi
 static int gBlankTok = 0;
 static CFTimeInterval gAODStart = 0;
+static CFTimeInterval gPostAODUntil = 0;   // AOD sonrasi bu ana kadar ana tus = dogrudan sifre ekrani
 
 static float AODFactor(void) { return (float)MAX(0.02, MIN(gAODBrightness, 0.4)); }
 
@@ -1170,6 +1183,7 @@ static void AODTick(void) {
 static void AODShow(void) {
     if (!gAODEnabled || gAODShown || gAODExpired) return;
     gAODShown = YES;
+    gPostAODUntil = DBL_MAX;
     gAODStart = CACurrentMediaTime();
     CGRect b = [UIScreen mainScreen].bounds;
     if (!gAODWindow) {
@@ -1208,7 +1222,72 @@ static void AODShow(void) {
 
 static void AODWake(void) {   // ekran gercekten acildi
     gAODExpired = NO;
+    if (gAODShown) gPostAODUntil = CACurrentMediaTime() + 15.0;
     AODHide();
+}
+
+// AOD'dan uyanirken ana tusa basilinca dogrudan sifre / Touch ID ekranini ac
+static void AODUnlockAttempt(void) {
+    static CFTimeInterval last = 0;
+    CFTimeInterval n = CACurrentMediaTime();
+    if (n - last < 1.0) return;
+    last = n;
+    Class mc = objc_getClass("SBLockScreenManager");
+    if (!mc || ![mc respondsToSelector:@selector(sharedInstance)]) return;
+    id mgr = ((id (*)(id, SEL))objc_msgSend)(mc, @selector(sharedInstance));
+    if (!mgr) return;
+    if ([mgr respondsToSelector:@selector(isUILocked)]) {
+        BOOL locked = ((BOOL (*)(id, SEL))objc_msgSend)(mgr, @selector(isUILocked));
+        if (!locked) return;
+    }
+    SEL u = @selector(unlockUIFromSource:withOptions:);
+    if ([mgr respondsToSelector:u]) {
+        NSLog(@"[Modern1216] AOD: ana tus -> unlockUIFromSource");
+        ((void (*)(id, SEL, int, id))objc_msgSend)(mgr, u, 6, nil);
+    } else {
+        NSLog(@"[Modern1216] AOD: unlockUIFromSource:withOptions: bulunamadi");
+    }
+}
+
+static NSMutableDictionary *gHomeOrigs;
+
+static void HomeDownHook(id self, SEL _cmd, intptr_t a, intptr_t b, intptr_t c) {
+    BOOL wasAOD = gAODEnabled && (gAODShown || CACurrentMediaTime() < gPostAODUntil);   // orijinalden ONCE bak
+    NSValue *v = nil;
+    for (Class k = object_getClass(self); k && !v; k = class_getSuperclass(k)) {
+        v = gHomeOrigs[[NSString stringWithFormat:@"%s|%s", class_getName(k), sel_getName(_cmd)]];
+    }
+    if (v) ((void (*)(id, SEL, intptr_t, intptr_t, intptr_t))[v pointerValue])(self, _cmd, a, b, c);
+    if (wasAOD) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            AODUnlockAttempt();
+        });
+    }
+}
+
+static void InitHomeHook(void) {
+    gHomeOrigs = [NSMutableDictionary dictionary];
+    Class cls = objc_getClass("SBHomeHardwareButton");
+    if (!cls) { NSLog(@"[Modern1216] SBHomeHardwareButton bulunamadi (AOD'dan ana tusla sifre ekrani calismaz)"); return; }
+    unsigned int mc = 0;
+    Method *ms = class_copyMethodList(cls, &mc);
+    int hooked = 0;
+    for (unsigned int i = 0; i < mc; i++) {
+        SEL s = method_getName(ms[i]);
+        const char *nm = sel_getName(s);
+        if (!strstr(nm, "initialButtonDown") && !strstr(nm, "buttonDown:")) continue;
+        const char *enc = method_getTypeEncoding(ms[i]);
+        if (!enc || enc[0] != 'v' || method_getNumberOfArguments(ms[i]) != 3) continue;
+        IMP orig = NULL;
+        MSHookMessageEx(cls, s, (IMP)HomeDownHook, &orig);
+        if (orig) {
+            gHomeOrigs[[NSString stringWithFormat:@"%s|%s", class_getName(cls), nm]] = [NSValue valueWithPointer:(void *)orig];
+            hooked++;
+            NSLog(@"[Modern1216] ana tus hook: %s", nm);
+        }
+    }
+    if (ms) free(ms);
+    if (!hooked) NSLog(@"[Modern1216] ana tus metodu bulunamadi");
 }
 
 // Ekran sonerken tamamen kapatmak yerine cok dusuk parlakliga cek ve sadece saati goster
@@ -1251,8 +1330,9 @@ static void InitAOD(void) {
         notify_get_state(t, &st);
         NSLog(@"[Modern1216] hasBlankedScreen=%llu", st);
         if (st != 0) gSawBlank = YES;
-        else { AODWake(); StartWeightAnim(); }
+        else { AODWake(); StartWeightAnimAfter(0.12); }
     });
+    InitHomeHook();
     Class c = objc_getClass("SBBacklightController");
     BOOL ok = NO;
     if (c) {

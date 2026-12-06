@@ -18,6 +18,15 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
   Bir yuvaya dokun, asagidan widget sec, "Bitti". Ayni seyler Ayarlar -> Modern1216'da da var.
 - Hava durumu Open-Meteo'dan (anahtarsiz) cekilir; sehri Ayarlar'dan yaz.
 
+## 3.4.3 degisiklikleri
+- **Kalinlik animasyonu:** ekran uyanirken animasyon, ekran daha yeni aydinlandigi icin gorunmuyordu. Simdi
+  uyanmadan 0.12 sn sonra baslar, beklerken saat ince halde durur (titreme yok), sure 0.5 sn. Hedef kalinlik
+  Thin/Ultralight ise saat "nefes alir" (hedeften Regular'a cikip geri doner). Console: `kalinlik animasyonu: ...`.
+- **AOD'dan ana tusa basinca sifre ekrani:** `SBHomeHardwareButton` ana tus metodu baglanir; AOD gosterilirken
+  (veya uyanisindan sonraki 15 sn icinde) ana tusa basilirsa 0.45 sn sonra `SBLockScreenManager
+  unlockUIFromSource:withOptions:` cagrilir (sifre / Touch ID ekrani). Console: `ana tus hook: ...`,
+  `AOD: ana tus -> unlockUIFromSource`.
+
 ## 3.4.2 degisiklikleri
 - **Saat kalinlik animasyonu** yeniden duzeltildi: CADisplayLink yerine 60 Hz zamanlayici (3.4.0'da calisan yontem),
   font onbellegi korundu, animasyon sirasindaki yerlesim kisayolu kaldirildi. Console'da `kalinlik animasyonu: a -> b`
