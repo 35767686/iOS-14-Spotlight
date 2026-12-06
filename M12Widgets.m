@@ -425,6 +425,7 @@ NSString *M12InlineText(void) {
     BOOL _hasRing;
     CAShapeLayer *_track, *_ring;
     UILabel *_glyph, *_value, *_small, *_title, *_l1, *_l2, *_plus;
+    UIVisualEffectView *_blurView;
 }
 
 - (instancetype)initWithType:(NSString *)type rect:(BOOL)rect unit:(CGFloat)unit tint:(UIColor *)tint {
@@ -440,7 +441,22 @@ NSString *M12InlineText(void) {
 
         BOOL bg = M12PrefBool(@"widgetBg", YES);
         double a = MIN(MAX(M12PrefDouble(@"widgetAlpha", 0.18), 0.0), 0.6);
-        self.backgroundColor = bg ? [_tint colorWithAlphaComponent:a] : [UIColor clearColor];
+        // iOS 16 gibi bulanik (blur) arka plan: yazi rengi acik ise koyu blur, koyu ise acik blur
+        CGFloat r = 1, g = 1, b = 1, al = 1;
+        if (![_tint getRed:&r green:&g blue:&b alpha:&al]) { CGFloat wv = 1; [_tint getWhite:&wv alpha:&al]; r = g = b = wv; }
+        BOOL lightText = (0.299 * r + 0.587 * g + 0.114 * b) > 0.5;
+        if (bg && M12PrefBool(@"widgetBlur", YES)) {
+            UIBlurEffectStyle st = lightText ? UIBlurEffectStyleDark : UIBlurEffectStyleExtraLight;
+            _blurView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:st]];
+            _blurView.frame = self.bounds;
+            _blurView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            _blurView.userInteractionEnabled = NO;
+            _blurView.contentView.backgroundColor = [_tint colorWithAlphaComponent:a * 0.5];
+            [self insertSubview:_blurView atIndex:0];
+            self.backgroundColor = [UIColor clearColor];
+        } else {
+            self.backgroundColor = bg ? [_tint colorWithAlphaComponent:a] : [UIColor clearColor];
+        }
 
         _track = [CAShapeLayer layer];
         _ring = [CAShapeLayer layer];
@@ -498,6 +514,7 @@ NSString *M12InlineText(void) {
     NSDictionary *c = isNone ? nil : Content(_type);
 
     _plus.hidden = !(isNone && _editing);
+    _blurView.hidden = (isNone && !_editing);
     if (isNone) {
         for (UILabel *l in @[_glyph, _value, _small, _title, _l1, _l2]) l.text = nil;
         _hasRing = NO;
@@ -673,7 +690,7 @@ static const void *kLookKey = &kLookKey;
         if (![cur isEqualToString:t] || [curR boolValue] != [pieces[i] boolValue]) same = NO;
     }
     // gorunum ayarlari (arka plan/saydamlik) degistiyse de yeniden kur
-    NSString *look = [NSString stringWithFormat:@"%d|%.2f", M12PrefBool(@"widgetBg", YES), M12PrefDouble(@"widgetAlpha", 0.18)];
+    NSString *look = [NSString stringWithFormat:@"%d|%d|%.2f", M12PrefBool(@"widgetBg", YES), M12PrefBool(@"widgetBlur", YES), M12PrefDouble(@"widgetAlpha", 0.18)];
     NSString *prev = objc_getAssociatedObject(self, kLookKey);
     if (!prev || ![prev isEqualToString:look]) same = NO;
     if (same) [self refresh]; else [self rebuild];
@@ -696,7 +713,7 @@ static const void *kLookKey = &kLookKey;
         [self addSubview:v];
         [_views addObject:v];
     }
-    NSString *look = [NSString stringWithFormat:@"%d|%.2f", M12PrefBool(@"widgetBg", YES), M12PrefDouble(@"widgetAlpha", 0.18)];
+    NSString *look = [NSString stringWithFormat:@"%d|%d|%.2f", M12PrefBool(@"widgetBg", YES), M12PrefBool(@"widgetBlur", YES), M12PrefDouble(@"widgetAlpha", 0.18)];
     objc_setAssociatedObject(self, kLookKey, look, OBJC_ASSOCIATION_COPY_NONATOMIC);
     self.frame = (CGRect){self.frame.origin, [M12WidgetBar barSize]};
     [self setNeedsLayout];

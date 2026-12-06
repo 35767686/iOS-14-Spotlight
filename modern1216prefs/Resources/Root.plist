@@ -388,6 +388,42 @@
 			<key>PostNotification</key>
 			<string>com.4nn0y3dd.modern1216/prefschanged</string>
 			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>hideUnlockText</string>
+			<key>label</key>
+			<string>"Ana Ekrana Basın" Yazısını Gizle (Respring)</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Yüzde, batarya ikonunun içinde görünür. Sistemin kendi "Pil Yüzdesi" ayarını kapat. Ayar değişince uygulamalarda bir sonraki çizimde güncellenir.</string>
+			<key>label</key>
+			<string>Durum Çubuğu (iOS 16)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>batteryInside</string>
+			<key>label</key>
+			<string>iOS 16 Batarya (yüzde içinde)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
 			<string>PSLinkListCell</string>
 			<key>default</key>
 			<string>r2s</string>
@@ -664,6 +700,20 @@
 			<key>PostNotification</key>
 			<string>com.4nn0y3dd.modern1216/prefschanged</string>
 			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>widgetBlur</string>
+			<key>label</key>
+			<string>Widget Arka Planı Bulanık (Blur)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
 			<real>0.18</real>
@@ -700,13 +750,13 @@
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
-			<false/>
+			<true/>
 			<key>defaults</key>
 			<string>com.4nn0y3dd.modern1216</string>
 			<key>key</key>
 			<string>listBottom</string>
 			<key>label</key>
-			<string>Bildirimleri Alta Yasla (deneysel)</string>
+			<string>Bildirimleri Alta Yasla (iOS 16)</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -827,6 +877,118 @@
 			<string>widgetCustom</string>
 			<key>label</key>
 			<string>Metin</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Sahte AOD: ekran kapanırken tamamen kararmak yerine çok düşük parlaklıkta sadece saat gösterilir. Deneysel, pili çok harcar; Respring gerekir. Klavye titreşimi için Ayarlar &gt; Sesler &gt; Klavye Tıklamaları açık olmalı.</string>
+			<key>label</key>
+			<string>iOS 16 Ekstralar</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>aodEnabled</string>
+			<key>label</key>
+			<string>Sahte AOD (deneysel)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>0.08</real>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>isContinuous</key>
+			<false/>
+			<key>key</key>
+			<string>aodBrightness</string>
+			<key>max</key>
+			<real>0.4</real>
+			<key>min</key>
+			<real>0.02</real>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>clockWeightAnim</string>
+			<key>label</key>
+			<string>Saat Kalınlık Animasyonu (uyanınca)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>dockStyle</string>
+			<key>label</key>
+			<string>iOS 16 Dock (yüzen, yuvarlak)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>ccRound</string>
+			<key>label</key>
+			<string>Kontrol Merkezi Daha Yuvarlak (Respring)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>spotlightRound</string>
+			<key>label</key>
+			<string>Spotlight Arama Çubuğu Hap Şeklinde</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>keyboardHaptic</string>
+			<key>label</key>
+			<string>Klavye Titreşimi</string>
 		</dict>
 		<dict>
 			<key>cell</key>

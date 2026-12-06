@@ -18,6 +18,37 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
   Bir yuvaya dokun, asagidan widget sec, "Bitti". Ayni seyler Ayarlar -> Modern1216'da da var.
 - Hava durumu Open-Meteo'dan (anahtarsiz) cekilir; sehri Ayarlar'dan yaz.
 
+## 3.4.0 degisiklikleri
+- **Saat kalinlik animasyonu:** ekran uyaninca / kilit ekrani gorununce saat ince fonttan ayardaki kalinliga
+  yavasca kalinlasir (Ayarlar -> "Saat Kalinlik Animasyonu").
+- **Sahte AOD (deneysel, varsayilan KAPALI):** ekran kapanirken parlakligi cok dusurup (Ayarlar'dan ayarli)
+  siyah zeminde sadece tarih + saat gosterir. `SBBacklightController setBacklightFactor:source:` metodunu
+  kullanir; ekran uyanmazsa ya da AOD takilirsa Ayarlar'dan kapat (gerekirse Safe Mode). Pili cok harcar.
+- **iOS 16 Dock (acma/kapama):** yuzen, yuvarlak dock. Varsayilan kapali.
+- **Kontrol Merkezi** kutulari daha yuvarlak (Respring), **Spotlight arama cubugu** hap seklinde.
+- **Klavye titresimi:** tus tiklama sesi metodlarina baglanir (`playKeyClickSound`); Ayarlar > Sesler >
+  Klavye Tiklamalari acik olmali. Taptic Engine'i olan cihazlarda (iPhone 7+) calisir.
+- Bildirimler alta yasla: kendi animasyonu sirasinda yeniden olcmeyi birakir, animasyon secenekleri duzeltildi.
+
+## 3.3.0 degisiklikleri
+- **iOS 16 batarya:** durum cubugundaki batarya ikonunun icinde yuzde rakami (Ayarlar -> "iOS 16 Batarya").
+  Sistemin kendi "Pil Yuzdesi" ayarini kapat. `_UIBatteryView` sinifini kullanir; bulunamazsa Console'da
+  `_UIBatteryView bulunamadi` yazar. Uygulamalarda da calissin diye filtreye `com.apple.UIKit` eklendi
+  (uygulamalarda yalnizca batarya ikonu degisir, diger ozellikler sadece SpringBoard'da calisir).
+
+## 3.2.1 degisiklikleri
+- **Alta yasla yeniden yazildi:** artik listenin contentSize'ina degil, listede GORUNEN bildirim yazilarinin
+  (UILabel) gercek alt sinirina bakar ve listeyi ekranin altindaki bosluga gore kaydirir. Yeni bildirim gelince
+  / yigin acilinca 0.5 sn icinde yeniden hesaplar, kaydirirken karismaz.
+- Bulunamazsa Console'a view agaci yazar (`agac ...` satirlari). Sorun giderme icin o satirlari gonder.
+  Filtre: `Modern1216`. Beklenen satirlar: `bildirim listesi: ...` ve `alta yasla: yazi=N ...`.
+
+## 3.2.0 degisiklikleri
+- Widget arka plani artik **bulanik (blur)**; yazi rengi aciksa koyu, koyuysa acik blur kullanir. Ayarlardan kapatilabilir.
+- **Bildirimleri Alta Yasla** artik varsayilan ACIK ve liste view'i scroll view degilse icindeki scroll view'i da arar.
+  Console'da `alta yasla: ...` satirina bak: hangi sinifin / kac pt'lik icerigin bulundugunu yazar.
+- "Ana Ekrana Basin" (kilidi ac) yazisini gizleme secenegi (Respring gerekir, `SBUICallToActionLabel`).
+
 ## 3.1.0 degisiklikleri
 - **Spotlight:** birakinca yaylanma artik KAPALI (Ayarlar -> "Birakinca Yaylanma" ile acilabilir).
 - **Otomatik renk:** Renk = "Otomatik" iken widget'lar ve satir ici tarih, iOS'un duvar kagidina gore

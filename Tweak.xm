@@ -9,6 +9,7 @@
 #import <objc/message.h>
 #import <CoreText/CoreText.h>
 #import <substrate.h>
+#import <notify.h>
 #import "M12Widgets.h"
 
 static NSString *const kPrefsDomain = @"com.4nn0y3dd.modern1216";
@@ -36,18 +37,32 @@ static BOOL     gLockEdit   = YES;
 static CGFloat  gWidgetY    = 0;
 static NSString *gInlineType = @"none";
 static BOOL     gBounceRelease = NO;   // birakinca yaylanma (varsayilan KAPALI)
-static BOOL     gListBottom    = NO;   // bildirimleri alta yasla (deneysel)
+static BOOL     gListBottom    = YES;  // bildirimleri alta yasla (iOS 16 gibi)
+static BOOL     gHideUnlock    = NO;   // "Ana ekrana basin" yazisini gizle
+static BOOL     gBatteryInside = YES;  // iOS 16 batarya: yuzde ikonun icinde
+static BOOL     gAODEnabled    = NO;   // sahte AOD (deneysel)
+static double   gAODBrightness = 0.08;
+static BOOL     gClockWeightAnim = YES;
+static BOOL     gDockStyle     = NO;   // iOS 16 gibi yuvarlak, yuzen dock
+static BOOL     gCCRound       = YES;  // Kontrol Merkezi kutulari daha yuvarlak
+static BOOL     gSpotRound     = YES;  // Spotlight arama cubugu hap seklinde
+static BOOL     gKeyHaptic     = YES;  // klavye titresimi
+static double   gAnimWeight    = -99;  // saat kalinlik animasyonu sirasinda gecerli kalinlik
 
 static CFTimeInterval gLastBounce  = 0;
 static CFTimeInterval gLastGesture = 0;
 
 static __weak UIViewController *gSearchVC = nil;
 static __weak UIView *gDateView = nil;
+static __weak UIView *gDockView = nil;
 
 @interface SBSearchViewController : UIViewController
 @end
 
 @interface SBFLockScreenDateView : UIView
+@end
+
+@interface SBUICallToActionLabel : UIView
 @end
 
 #pragma mark - Ayarlari oku
@@ -109,14 +124,27 @@ static void LoadPrefs(void) {
     gWidgetY    = MIN(MAX(PrefDouble(CFSTR("widgetY"), 0), -40), 80);
     gInlineType = PrefString(CFSTR("inlineWidget"), @"none");
     gBounceRelease = PrefBool(CFSTR("bounceRelease"), NO);
-    gListBottom    = PrefBool(CFSTR("listBottom"), NO);
+    gListBottom    = PrefBool(CFSTR("listBottom"), YES);
+    gHideUnlock    = PrefBool(CFSTR("hideUnlockText"), NO);
+    gBatteryInside = PrefBool(CFSTR("batteryInside"), YES);
+    gAODEnabled    = PrefBool(CFSTR("aodEnabled"), NO);
+    gAODBrightness = PrefDouble(CFSTR("aodBrightness"), 0.08);
+    gClockWeightAnim = PrefBool(CFSTR("clockWeightAnim"), YES);
+    gDockStyle     = PrefBool(CFSTR("dockStyle"), NO);
+    gCCRound       = PrefBool(CFSTR("ccRound"), YES);
+    gSpotRound     = PrefBool(CFSTR("spotlightRound"), YES);
+    gKeyHaptic     = PrefBool(CFSTR("keyboardHaptic"), YES);
 }
+
+static void RefreshBatteryViews(void);
 
 static void PrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef u) {
     LoadPrefs();
     dispatch_async(dispatch_get_main_queue(), ^{
         [[NSNotificationCenter defaultCenter] postNotificationName:M12ReloadNotification object:nil];
         [gDateView setNeedsLayout];   // saat / widget ayarlari aninda uygulansin
+        RefreshBatteryViews();
+        [gDockView setNeedsLayout];
     });
 }
 
@@ -326,7 +354,30 @@ static BOOL IsSpotlightVC(UIViewController *vc) {
            [n isEqualToString:@"SPUISearchViewController"];
 }
 
+static UITextField *FindTextField(UIView *v, int d) {
+    if (d > 8) return nil;
+    for (UIView *s in v.subviews) {
+        if ([s isKindOfClass:[UITextField class]]) return (UITextField *)s;
+        UITextField *r = FindTextField(s, d + 1);
+        if (r) return r;
+    }
+    return nil;
+}
+
+// iOS 16 gibi: arama cubugu hap (tam yuvarlak)
+static void RoundSpotlightField(UIViewController *vc) {
+    UITextField *tf = FindTextField(vc.view, 0);
+    if (!tf || tf.bounds.size.height < 10) return;
+    tf.layer.cornerRadius = tf.bounds.size.height / 2.0;
+    tf.layer.masksToBounds = YES;
+}
+
+%group SBHooks
 %hook UIViewController
+- (void)viewDidLayoutSubviews {
+    %orig;
+    if (gSpotRound && IsSpotlightVC(self)) RoundSpotlightField(self);
+}
 - (void)viewDidLoad {
     %orig;
     if ([NSStringFromClass([self class]) isEqualToString:@"SBSearchViewController"] ||
@@ -351,6 +402,7 @@ static BOOL IsSpotlightVC(UIViewController *vc) {
         BounceFromSmall();
     }
 }
+%end
 %end
 
 #pragma mark - Kilit ekrani renk / font
@@ -508,7 +560,8 @@ static UIFont *FontFor(NSString *f, UIFontWeight w, CGFloat size) {
 }
 
 static UIFont *ClockFont(CGFloat size, UIFont *current) {
-    return FontFor(gClockFont, WeightFor(gClockWeight), size);
+    UIFontWeight w = (gAnimWeight > -50) ? (UIFontWeight)gAnimWeight : WeightFor(gClockWeight);
+    return FontFor(gClockFont, w, size);
 }
 
 static id SafeValue(id obj, NSString *key) {
@@ -644,7 +697,8 @@ static UIView *FindListView(UIView *root, UIView *dateView, int depth) {
         if (s == dateView) continue;
         NSString *n = NSStringFromClass([s class]);
         BOOL match = ([n rangeOfString:@"NotificationList"].location != NSNotFound ||
-                      [n rangeOfString:@"CombinedList"].location != NSNotFound) &&
+                      [n rangeOfString:@"CombinedList"].location != NSNotFound ||
+                      [n rangeOfString:@"DashBoardNotification"].location != NSNotFound) &&
                      [n rangeOfString:@"Controller"].location == NSNotFound;
         if (match && ![dateView isDescendantOfView:s]) return s;
         UIView *r = FindListView(s, dateView, depth + 1);
@@ -698,10 +752,62 @@ static void ApplyHints(UIView *dateView, CGFloat total) {
     }
 }
 
-// Bildirimler alta yaslandiginda, yeni bildirim gelince yeniden hesapla
-static NSTimer *gListTimer;
-static CGFloat gLastContentH = -1;
+// Liste view'inin kendisi scroll view degilse icindeki ilk scroll / collection view'i bul
+static UIScrollView *FirstScroll(UIView *root, int depth) {
+    if (depth > 4) return nil;
+    for (UIView *s in root.subviews) {
+        if ([s isKindOfClass:[UIScrollView class]]) return (UIScrollView *)s;
+        UIScrollView *r = FirstScroll(s, depth + 1);
+        if (r) return r;
+    }
+    return nil;
+}
 
+// Hata ayiklama: view agacini Console'a yaz (en fazla `budget` satir)
+static void DumpTree(UIView *v, int depth, int maxDepth, int *budget) {
+    if (depth > maxDepth || *budget <= 0) return;
+    (*budget)--;
+    NSMutableString *ind = [NSMutableString string];
+    for (int i = 0; i < depth; i++) [ind appendString:@"  "];
+    NSLog(@"[Modern1216] agac %@%@ %@%@", ind, NSStringFromClass([v class]), NSStringFromCGRect(v.frame), v.hidden ? @" (gizli)" : @"");
+    for (UIView *s in v.subviews) DumpTree(s, depth + 1, maxDepth, budget);
+}
+
+// Listedeki GORUNEN yazilarin (bildirim basligi / metni) en alt siniri, pencere koordinatinda
+static void CollectLabelBounds(UIView *root, UIView *window, CGFloat *maxY, int *count, int depth) {
+    if (depth > 14) return;
+    for (UIView *s in root.subviews) {
+        if (s.hidden || s.alpha < 0.05) continue;
+        if ([s isKindOfClass:[UILabel class]]) {
+            NSString *t = ((UILabel *)s).text.lowercaseString;
+            if (t.length == 0) continue;
+            if ([t containsString:@"older notification"] || [t containsString:@"eski bildirim"]) continue;
+            CGRect r = [s.superview convertRect:s.frame toView:window];
+            if (r.size.height < 1) continue;
+            if (CGRectGetMaxY(r) > *maxY) *maxY = CGRectGetMaxY(r);
+            (*count)++;
+        } else {
+            CollectLabelBounds(s, window, maxY, count, depth + 1);
+        }
+    }
+}
+
+static BOOL ViewShown(UIView *v) {
+    for (UIView *p = v; p; p = p.superview) {
+        if (p.hidden || p.alpha < 0.05) return NO;
+    }
+    return v.window != nil;
+}
+
+static CGFloat gWidgetShift = 0;
+static CGFloat gLastTotal = 0;
+static CGFloat gLastLogTotal = -1;
+static BOOL gShiftApplied = NO;
+static NSTimer *gListTimer;
+
+static void ShiftList(UIView *dateView, CGFloat shift);
+
+// Bildirimler alta yaslaniyorsa: yeni bildirim gelince / liste degisince yeniden hesapla
 static void EnsureListTimer(void) {
     if (!gListBottom) {
         [gListTimer invalidate];
@@ -710,40 +816,79 @@ static void EnsureListTimer(void) {
     }
     if (gListTimer) return;
     gListTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
-        UIView *lv = gListView;
-        if (!gListBottom || !gDateView.window || !lv) return;
-        if ([lv isKindOfClass:[UIScrollView class]]) {
-            CGFloat h = ((UIScrollView *)lv).contentSize.height;
-            if (fabs(h - gLastContentH) > 0.5) { gLastContentH = h; [gDateView setNeedsLayout]; }
-        }
+        UIView *dv = gDateView;
+        if (!gListBottom || !dv || !ViewShown(dv)) return;
+        ShiftList(dv, gWidgetShift);
     }];
 }
 
-// Widget sirasi icin yer acmak uzere bildirim listesini asagi kaydir
-// (istenirse bildirimler iOS 16 gibi ekranin altina yaslanir)
+// Widget sirasi icin yer acmak uzere bildirim listesini asagi kaydir.
+// "Alta yasla" aciksa bildirimler iOS 16 gibi ekranin altina iner: listede gorunen yazilarin
+// alt siniri olculur, ekranin altindaki bosluga gore liste kaydirilir.
 static void ShiftList(UIView *dateView, CGFloat shift) {
+    gWidgetShift = shift;
     EnsureListTimer();
     UIView *lv = gListView;
     if (!lv || !lv.window) {
         gListView = nil;
+        gShiftApplied = NO;
         if ((shift == 0 && !gListBottom) || !dateView.window) { ApplyHints(dateView, 0); return; }
         CFTimeInterval now = CACurrentMediaTime();
         if (now - gListSearchAt < 1.0) return;
         gListSearchAt = now;
         lv = FindListView(dateView.window, dateView, 0);
-        if (!lv) { NSLog(@"[Modern1216] bildirim listesi bulunamadi"); return; }
-        NSLog(@"[Modern1216] bildirim listesi: %@", NSStringFromClass([lv class]));
+        if (!lv) {
+            NSLog(@"[Modern1216] bildirim listesi bulunamadi");
+            static BOOL dumped;
+            if (!dumped) { dumped = YES; int budget = 160; DumpTree(dateView.window, 0, 7, &budget); }
+            return;
+        }
+        NSLog(@"[Modern1216] bildirim listesi: %@ %@", NSStringFromClass([lv class]), NSStringFromCGRect(lv.frame));
         gListView = lv;
     }
+
     CGFloat total = shift;
-    if (gListBottom && [lv isKindOfClass:[UIScrollView class]]) {
-        UIScrollView *sv = (UIScrollView *)lv;
-        CGFloat contentH = sv.contentSize.height + sv.contentInset.top + sv.contentInset.bottom;
-        CGFloat room = sv.bounds.size.height - contentH - 90.0;   // altta kamera / kilit ipucu payi
-        if (room > total) total = MIN(floor(room), sv.bounds.size.height * 0.75);
+    if (gListBottom) {
+        UIWindow *w = lv.window;
+        UIScrollView *sv = [lv isKindOfClass:[UIScrollView class]] ? (UIScrollView *)lv : FirstScroll(lv, 0);
+        BOOL busy = sv && (sv.isTracking || sv.isDragging || sv.isDecelerating);
+        BOOL animating = gShiftApplied && lv.layer.animationKeys.count > 0;   // kendi animasyonumuz / sistem animasyonu
+        if (busy || animating) {
+            total = gLastTotal;                      // kullanici kaydirirken yerinde birak
+        } else {
+            CGFloat maxY = -1; int n = 0;
+            CollectLabelBounds(lv, w, &maxY, &n, 0);
+            if (n > 0) {
+                CGFloat H = w.bounds.size.height;
+                CGFloat reserve = 96.0 + w.safeAreaInsets.bottom;       // altta kamera / kilit ipucu payi
+                CGFloat base = maxY - lv.transform.ty + 14.0;           // kaydirma olmadan alt sinir + kart boslugu
+                CGFloat want = (H - reserve) - base;
+                if (want > total) total = MIN(floor(want), H * 0.8);
+                if (fabs(total - gLastLogTotal) > 1) {
+                    gLastLogTotal = total;
+                    NSLog(@"[Modern1216] alta yasla: yazi=%d altSinir=%.0f ekran=%.0f kaydirma=%.0f", n, base, H, total);
+                }
+            } else {
+                static BOOL dumped2;
+                if (!dumped2) {
+                    dumped2 = YES;
+                    NSLog(@"[Modern1216] alta yasla: listede gorunen yazi yok (bildirim yok ya da yazilar UILabel degil)");
+                    int budget = 80; DumpTree(lv, 0, 6, &budget);
+                }
+            }
+        }
     }
+
     CGAffineTransform want = CGAffineTransformMakeTranslation(0, total);
-    if (!CGAffineTransformEqualToTransform(lv.transform, want)) lv.transform = want;
+    if (!CGAffineTransformEqualToTransform(lv.transform, want)) {
+        if (gShiftApplied && fabs(lv.transform.ty - total) > 1.0) {
+            [UIView animateWithDuration:0.25 delay:0 options:(UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction) animations:^{ lv.transform = want; } completion:nil];
+        } else {
+            lv.transform = want;
+        }
+    }
+    gShiftApplied = YES;
+    gLastTotal = total;
     ApplyHints(dateView, total);
 }
 
@@ -855,8 +1000,14 @@ static void ApplyLockScreen(UIView *dateView) {
     InstallEditGesture(dateView);
 }
 
+static void StartWeightAnim(void);
+
 %group ClockHooks
 %hook SBFLockScreenDateView
+- (void)didMoveToWindow {
+    %orig;
+    if (self.window) { gDateView = self; StartWeightAnim(); }   // kilit ekrani gorununce kalinlik animasyonu
+}
 - (void)layoutSubviews {
     %orig;
     gDateView = self;
@@ -865,10 +1016,343 @@ static void ApplyLockScreen(UIView *dateView) {
 %end
 %end
 
+%group UnlockHooks
+%hook SBUICallToActionLabel
+- (void)layoutSubviews {
+    %orig;
+    if (gHideUnlock) self.hidden = YES;
+}
+%end
+%end
+
+#pragma mark - Saat kalinlik animasyonu (iOS 16 uyanis)
+
+static NSTimer *gWeightTimer;
+
+static void StartWeightAnim(void) {
+    if (!gClockWeightAnim || !gClockEnabled || !gDateView) return;
+    UIFontWeight to = WeightFor(gClockWeight), from = UIFontWeightUltraLight;
+    if (to <= from + 0.05) return;
+    [gWeightTimer invalidate];
+    CFTimeInterval t0 = CACurrentMediaTime(), dur = 0.75;
+    gWeightTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 / 45.0 repeats:YES block:^(NSTimer *t) {
+        UIView *d = gDateView;
+        double p = (CACurrentMediaTime() - t0) / dur;
+        if (!d || p >= 1.0) {
+            gAnimWeight = -99;
+            if (d) ApplyClockStyle(d);
+            [t invalidate];
+            if (gWeightTimer == t) gWeightTimer = nil;
+            return;
+        }
+        double e = 1.0 - pow(1.0 - p, 3.0);   // yavaslayarak biter
+        gAnimWeight = from + (to - from) * e;
+        ApplyClockStyle(d);
+    }];
+}
+
+#pragma mark - Sahte AOD (deneysel)
+
+static UIWindow *gAODWindow;
+static UILabel *gAODTime, *gAODDate;
+static NSTimer *gAODTimer;
+static BOOL gAODShown = NO;
+
+static void AODUpdate(void) {
+    NSDate *now = [NSDate date];
+    NSDateFormatter *f = [[NSDateFormatter alloc] init];
+    f.locale = [NSLocale currentLocale];
+    f.dateFormat = [NSDateFormatter dateFormatFromTemplate:@"jmm" options:0 locale:f.locale];
+    NSString *t = [f stringFromDate:now];
+    // 12 saatlik formatta "AM/PM" ekini at: yalnizca saat:dakika
+    NSRange sp = [t rangeOfString:@" "];
+    if (sp.location != NSNotFound) t = [t substringToIndex:sp.location];
+    gAODTime.text = t;
+    f.dateFormat = @"EEEE d MMMM";
+    gAODDate.text = [f stringFromDate:now];
+}
+
+static void AODHide(void) {
+    if (!gAODShown) return;
+    gAODShown = NO;
+    [gAODTimer invalidate];
+    gAODTimer = nil;
+    gAODWindow.hidden = YES;
+}
+
+static void AODShow(void) {
+    if (!gAODEnabled || gAODShown) return;
+    gAODShown = YES;
+    CGRect b = [UIScreen mainScreen].bounds;
+    if (!gAODWindow) {
+        gAODWindow = [[UIWindow alloc] initWithFrame:b];
+        gAODWindow.windowLevel = UIWindowLevelAlert + 5000;
+        gAODWindow.backgroundColor = [UIColor blackColor];
+        gAODWindow.userInteractionEnabled = NO;
+        UIViewController *vc = [[UIViewController alloc] init];
+        vc.view.backgroundColor = [UIColor blackColor];
+        gAODWindow.rootViewController = vc;
+        gAODDate = [[UILabel alloc] init];
+        gAODDate.textAlignment = NSTextAlignmentCenter;
+        gAODDate.textColor = [UIColor colorWithWhite:1 alpha:0.55];
+        gAODTime = [[UILabel alloc] init];
+        gAODTime.textAlignment = NSTextAlignmentCenter;
+        gAODTime.textColor = [UIColor colorWithWhite:1 alpha:0.6];
+        gAODTime.adjustsFontSizeToFitWidth = YES;
+        gAODTime.minimumScaleFactor = 0.5;
+        [vc.view addSubview:gAODDate];
+        [vc.view addSubview:gAODTime];
+    }
+    gAODWindow.frame = b;
+    gAODDate.font = FontFor(gClockFont, UIFontWeightSemibold, 20.0);
+    gAODTime.font = FontFor(gClockFont, UIFontWeightLight, 104.0);
+    gAODDate.frame = CGRectMake(20, b.size.height * 0.30, b.size.width - 40, 26);
+    gAODTime.frame = CGRectMake(20, b.size.height * 0.30 + 26, b.size.width - 40, 120);
+    AODUpdate();
+    gAODWindow.hidden = NO;
+    [gAODTimer invalidate];
+    gAODTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *t) { AODUpdate(); }];
+}
+
+@interface SBBacklightController : NSObject
+@end
+
+// Ekran sonerken tamamen kapatmak yerine cok dusuk parlakliga cek ve sadece saati goster
+%group AODHooks
+%hook SBBacklightController
+- (void)setBacklightFactor:(float)f source:(long long)s {
+    if (gAODEnabled) {
+        if (f <= 0.001f) {
+            AODShow();
+            %orig((float)MAX(0.02, MIN(gAODBrightness, 0.4)), s);
+            return;
+        }
+        if (f > 0.3f) AODHide();
+    }
+    %orig;
+}
+%end
+%end
+
+static void InitAOD(void) {
+    int tok = 0;
+    // yedek: ekran acilinca (blanked = 0) AOD'u kapat ve saat animasyonunu baslat
+    notify_register_dispatch("com.apple.springboard.hasBlankedScreen", &tok, dispatch_get_main_queue(), ^(int t) {
+        uint64_t st = 0;
+        notify_get_state(t, &st);
+        if (st == 0) { AODHide(); StartWeightAnim(); }
+    });
+    Class c = objc_getClass("SBBacklightController");
+    if (c && class_getInstanceMethod(c, @selector(setBacklightFactor:source:))) {
+        %init(AODHooks);
+    } else {
+        NSLog(@"[Modern1216] SBBacklightController setBacklightFactor:source: bulunamadi (AOD calismaz)");
+    }
+}
+
+#pragma mark - Dock (iOS 16) / Kontrol Merkezi
+
+@interface SBDockView : UIView
+@end
+@interface CCUIContentModuleContainerView : UIView
+@end
+
+%group DockHooks
+%hook SBDockView
+- (void)layoutSubviews {
+    %orig;
+    gDockView = self;
+    static const void *kDockTouched = &kDockTouched;
+    id bg = SafeValue(self, @"backgroundView");
+    if (![bg isKindOfClass:[UIView class]]) return;
+    UIView *v = (UIView *)bg;
+    if (gDockStyle) {
+        CGRect b = self.bounds;
+        v.frame = CGRectMake(12, 6, b.size.width - 24, MAX(b.size.height - 16, 40));   // yuzen hap
+        v.layer.cornerRadius = 30.0;
+        v.layer.masksToBounds = YES;
+        objc_setAssociatedObject(self, kDockTouched, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    } else if ([objc_getAssociatedObject(self, kDockTouched) boolValue]) {
+        v.layer.cornerRadius = 0;
+        v.layer.masksToBounds = NO;
+        objc_setAssociatedObject(self, kDockTouched, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+%end
+%end
+
+%group CCHooks
+%hook CCUIContentModuleContainerView
+- (void)layoutSubviews {
+    %orig;
+    if (!gCCRound) return;
+    for (NSString *k in @[@"moduleMaterialView", @"_moduleMaterialView"]) {
+        id m = SafeValue(self, k);
+        if ([m isKindOfClass:[UIView class]]) {
+            UIView *mv = (UIView *)m;
+            mv.layer.cornerRadius = 24.0;   // iOS 16 daha yuvarlak kutular
+            mv.layer.masksToBounds = YES;
+            break;
+        }
+    }
+}
+%end
+%end
+
+#pragma mark - Klavye titresimi (iOS 16)
+
+static UIImpactFeedbackGenerator *gKeyGen;
+static CFTimeInterval gKeyLast = 0;
+static NSMutableDictionary *gKeyOrigs;
+
+static void KeyHaptic(void) {
+    if (!gKeyHaptic) return;
+    CFTimeInterval n = CACurrentMediaTime();
+    if (n - gKeyLast < 0.03) return;
+    gKeyLast = n;
+    if (!gKeyGen) gKeyGen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [gKeyGen impactOccurred];
+    [gKeyGen prepare];
+}
+
+// Tus tiklama sesi metodlarinin hepsi ayni sekilde: orijinali cagir, sonra titret.
+// Parametre sayisini bilmedigimiz icin 3 tamsayi arguman aynen gecirilir.
+static void KeyHook(id self, SEL _cmd, intptr_t a, intptr_t b, intptr_t c) {
+    NSValue *v = nil;
+    for (Class k = object_getClass(self); k && !v; k = class_getSuperclass(k)) {
+        v = gKeyOrigs[[NSString stringWithFormat:@"%s|%s", class_getName(k), sel_getName(_cmd)]];
+    }
+    if (v) ((void (*)(id, SEL, intptr_t, intptr_t, intptr_t))[v pointerValue])(self, _cmd, a, b, c);
+    KeyHaptic();
+}
+
+static void InitKeyboardHaptic(void) {
+    gKeyOrigs = [NSMutableDictionary dictionary];
+    int hooked = 0;
+    for (NSString *cn in @[@"UIKeyboardLayoutStar", @"UIKeyboardImpl"]) {
+        Class cls = objc_getClass(cn.UTF8String);
+        if (!cls) continue;
+        unsigned int mc = 0;
+        Method *ms = class_copyMethodList(cls, &mc);
+        for (unsigned int i = 0; i < mc; i++) {
+            SEL s = method_getName(ms[i]);
+            const char *nm = sel_getName(s);
+            if (!strstr(nm, "playKeyClickSound")) continue;
+            const char *enc = method_getTypeEncoding(ms[i]);
+            if (!enc || enc[0] != 'v') continue;   // sadece donus degeri olmayan metodlar
+            IMP orig = NULL;
+            MSHookMessageEx(cls, s, (IMP)KeyHook, &orig);
+            if (orig) {
+                gKeyOrigs[[NSString stringWithFormat:@"%s|%s", class_getName(cls), nm]] = [NSValue valueWithPointer:(void *)orig];
+                hooked++;
+            }
+        }
+        if (ms) free(ms);
+    }
+    if (!hooked) NSLog(@"[Modern1216] klavye tik metodu bulunamadi (titresim calismaz)");
+}
+
+#pragma mark - iOS 16 batarya (yuzde ikonun icinde)
+
+@interface _UIBatteryView : UIView
+@end
+
+static NSHashTable *gBatteryViews;
+static const void *kBattLabelKey = &kBattLabelKey;
+
+static double BatteryPercent(UIView *bv) {
+    id v = SafeValue(bv, @"chargePercent");
+    if ([v isKindOfClass:[NSNumber class]]) {
+        double d = [v doubleValue];
+        if (d >= 0) return d <= 1.0 ? d * 100.0 : d;
+    }
+    UIDevice *dev = [UIDevice currentDevice];
+    dev.batteryMonitoringEnabled = YES;
+    return dev.batteryLevel >= 0 ? dev.batteryLevel * 100.0 : -1.0;
+}
+
+static CGFloat Luma(UIColor *c) {
+    CGFloat r = 1, g = 1, b = 1, a = 1, w = 1;
+    if ([c getRed:&r green:&g blue:&b alpha:&a]) return 0.299 * r + 0.587 * g + 0.114 * b;
+    if ([c getWhite:&w alpha:&a]) return w;
+    return 1.0;
+}
+
+static void UpdateBatteryLabel(UIView *bv) {
+    UILabel *lab = objc_getAssociatedObject(bv, kBattLabelKey);
+    if (!gBatteryInside) { lab.hidden = YES; return; }
+    double pct = BatteryPercent(bv);
+    if (pct < 0) { lab.hidden = YES; return; }
+    if (!lab) {
+        lab = [[UILabel alloc] init];
+        lab.textAlignment = NSTextAlignmentCenter;
+        lab.adjustsFontSizeToFitWidth = YES;
+        lab.minimumScaleFactor = 0.6;
+        lab.userInteractionEnabled = NO;
+        lab.backgroundColor = [UIColor clearColor];
+        objc_setAssociatedObject(bv, kBattLabelKey, lab, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [bv addSubview:lab];
+    }
+    if (lab.superview != bv) [bv addSubview:lab];
+    lab.hidden = NO;
+    CGRect b = bv.bounds;
+    lab.frame = CGRectMake(0, 0, MAX(b.size.width - 2.5, 4), b.size.height);   // sag taraftaki kutup ucu payi
+    lab.font = [UIFont systemFontOfSize:MIN(b.size.height * 0.82, 12.0) weight:UIFontWeightBold];
+    lab.text = [NSString stringWithFormat:@"%d", (int)lround(pct)];
+
+    id fc = SafeValue(bv, @"fillColor");
+    id bc = SafeValue(bv, @"bodyColor");
+    UIColor *fill = [fc isKindOfClass:[UIColor class]] ? fc : [UIColor whiteColor];
+    UIColor *body = [bc isKindOfClass:[UIColor class]] ? bc : [UIColor whiteColor];
+    // dolgu yazinin arkasini kapliyorsa dolguya zit renk, bossa cerceve (status bar) rengi
+    if (pct >= 45) lab.textColor = (Luma(fill) < 0.5) ? [UIColor whiteColor] : [UIColor blackColor];
+    else lab.textColor = body;
+    [bv bringSubviewToFront:lab];
+}
+
+static void RefreshBatteryViews(void) {
+    for (UIView *v in gBatteryViews.allObjects) UpdateBatteryLabel(v);
+}
+
+%group BatteryHooks
+%hook _UIBatteryView
+- (void)layoutSubviews {
+    %orig;
+    if (!gBatteryViews) gBatteryViews = [NSHashTable weakObjectsHashTable];
+    [gBatteryViews addObject:self];
+    UpdateBatteryLabel(self);
+}
+%end
+%end
+
+static void InitBattery(BOOL isSB) {
+    [UIDevice currentDevice].batteryMonitoringEnabled = YES;
+    if (!isSB) {   // uygulamalarda ayar degisince haber almak icin
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                        NULL, PrefsChanged, kPrefsNotif, NULL,
+                                        CFNotificationSuspensionBehaviorCoalesce);
+    }
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIDeviceBatteryLevelDidChangeNotification
+                                                      object:nil queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification *n) { RefreshBatteryViews(); }];
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIDeviceBatteryStateDidChangeNotification
+                                                      object:nil queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification *n) { RefreshBatteryViews(); }];
+    if (objc_getClass("_UIBatteryView")) {
+        %init(BatteryHooks);
+    } else if (isSB) {
+        NSLog(@"[Modern1216] _UIBatteryView bulunamadi (batarya ikonu degistirilemedi)");
+    }
+}
+
 #pragma mark - Baslangic
 
 %ctor {
     LoadPrefs();
+    BOOL isSB = [[[NSBundle mainBundle] bundleIdentifier] isEqualToString:@"com.apple.springboard"];
+    InitBattery(isSB);
+    InitKeyboardHaptic();   // klavye uygulamanin icinde calisir
+    if (!isSB) return;   // uygulamalarda yalnizca batarya ikonu + klavye
     RegisterCustomFonts();
     M12FontProvider = ^UIFont *(CGFloat size, UIFontWeight weight) {
         return FontFor(gClockFont, weight, size);
@@ -887,8 +1371,14 @@ static void ApplyLockScreen(UIView *dateView) {
         LoadPrefs();
         [gDateView setNeedsLayout];
     }];
-    %init;
+    %init(SBHooks);
     HookGestureMethods();
+    InitAOD();
+    if (objc_getClass("SBDockView")) { %init(DockHooks); }
+    if (objc_getClass("CCUIContentModuleContainerView")) { %init(CCHooks); }
+    if (objc_getClass("SBUICallToActionLabel")) {
+        %init(UnlockHooks);
+    }
     if (objc_getClass("SBFLockScreenDateView")) {
         %init(ClockHooks);
     } else {
