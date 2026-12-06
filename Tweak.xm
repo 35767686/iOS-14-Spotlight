@@ -8,7 +8,8 @@ static BOOL    gEnabled  = YES;
 static CGFloat gDamping  = 0.45;   // dusuk = daha cok ziplar
 static CGFloat gScale    = 0.92;   // baslangic boyutu
 static CGFloat gDuration = 0.75;   // saniye
-static CFTimeInterval gLastBounce = 0;
+static CFTimeInterval gLastBounce  = 0;
+static CFTimeInterval gLastGesture = 0;
 
 @interface SBSearchViewController : UIViewController
 @end
@@ -55,19 +56,16 @@ static void PrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, cons
     LoadPrefs();
 }
 
-#pragma mark - Bounce
+#pragma mark - Animasyonlar
 
-static void SBBounceView(UIView *view) {
-    if (!gEnabled || !view) return;
+// Bir onceki spring animasyonunu iptal et (kaydirma tekrar baslarsa)
+static void CancelSpring(UIView *view) {
+    [view.layer removeAnimationForKey:@"transform"];
+}
 
-    // Birden fazla hook ayni anda tetiklenirse tek bounce yap
-    CFTimeInterval now = CACurrentMediaTime();
-    if (now - gLastBounce < 0.6) return;
-    gLastBounce = now;
-
-    [view.layer removeAllAnimations];
-    view.transform = CGAffineTransformMakeScale(gScale, gScale);
-
+// Mevcut boyuttan normal boyuta yaylanarak don (overshoot = bounce)
+static void SpringToIdentity(UIView *view) {
+    gLastBounce = CACurrentMediaTime();
     [UIView animateWithDuration:gDuration
                           delay:0
          usingSpringWithDamping:gDamping
@@ -79,6 +77,16 @@ static void SBBounceView(UIView *view) {
     } completion:nil];
 }
 
+// Yedek yontem: kucuk baslayip yaylanarak buyu
+static void BounceFromSmall(UIView *view) {
+    if (!gEnabled || !view) return;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - gLastBounce < 0.6) return;
+    CancelSpring(view);
+    view.transform = CGAffineTransformMakeScale(gScale, gScale);
+    SpringToIdentity(view);
+}
+
 static BOOL IsSpotlightVC(UIViewController *vc) {
     NSString *n = NSStringFromClass([vc class]);
     return [n isEqualToString:@"SBSearchViewController"] ||
@@ -88,27 +96,56 @@ static BOOL IsSpotlightVC(UIViewController *vc) {
 
 #pragma mark - Hooks
 
-// Genel yontem: Spotlight view controller'i ekranda belirince bounce yap
+// Yedek: gesture hook'u calismazsa Spotlight acilinca bounce yap
 %hook UIViewController
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     if (IsSpotlightVC(self)) {
-        NSLog(@"[SpotlightBounce] viewDidAppear: %@", NSStringFromClass([self class]));
-        SBBounceView(self.view);
+        // Kaydirma sirasinda zaten efekt uygulandiysa tekrar yapma
+        if (CACurrentMediaTime() - gLastGesture < 2.0) return;
+        NSLog(@"[SpotlightBounce] fallback viewDidAppear: %@", NSStringFromClass([self class]));
+        BounceFromSmall(self.view);
     }
 }
 %end
 
-// Ek yontem: asagi cekme hareketi tamamlaninca
+// Ana yontem: parmak kaydirirken efekt, birakinca bounce
 %group SearchGesture
 %hook SBSearchViewController
+
+// Kaydirma boyunca surekli cagrilir (percent: 0.0 - 1.0)
+- (void)searchGesture:(id)gesture changedPercentComplete:(double)percent {
+    %orig;
+    if (!gEnabled) return;
+    gLastGesture = CACurrentMediaTime();
+
+    UIView *v = self.view;
+    CancelSpring(v);
+
+    CGFloat p = MIN(MAX(percent, 0.0), 1.0);
+    // Kaydirirken sadece yarim yola kadar buyur; kalan kismi birakinca
+    // yaylanarak (overshoot ile) tamamlanir -> gercek bounce hissi
+    CGFloat s = gScale + (1.0 - gScale) * 0.5 * p;
+    v.transform = CGAffineTransformMakeScale(s, s);
+}
+
 - (void)searchGesture:(id)gesture completedShowing:(BOOL)showing {
     %orig;
+    if (!gEnabled) return;
+    gLastGesture = CACurrentMediaTime();
+    NSLog(@"[SpotlightBounce] completedShowing:%d", showing);
+
+    UIView *v = self.view;
     if (showing) {
-        NSLog(@"[SpotlightBounce] searchGesture:completedShowing:");
-        SBBounceView(self.view);
+        SpringToIdentity(v);                 // bounce
+    } else {
+        CancelSpring(v);
+        [UIView animateWithDuration:0.2 animations:^{
+            v.transform = CGAffineTransformIdentity;
+        }];
     }
 }
+
 %end
 %end
 
