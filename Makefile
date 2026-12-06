@@ -1,4 +1,4 @@
-export ARCHS = arm64 arm64e
+export ARCHS = arm64
 export TARGET = iphone:clang:latest:12.0
 
 INSTALL_TARGET_PROCESSES = SpringBoard
