@@ -1,4 +1,4 @@
-name: Build tweak
+name: Build Modern1216
 
 on:
   push:
@@ -25,7 +25,6 @@ jobs:
           git clone --depth=1 https://github.com/theos/sdks.git "$HOME/sdks"
           mkdir -p "$HOME/theos/sdks"
           cp -R "$HOME"/sdks/*.sdk "$HOME/theos/sdks/"
-          ls "$HOME/theos/sdks"
 
       - name: Build .deb
         run: gmake package FINALPACKAGE=1
@@ -33,5 +32,5 @@ jobs:
       - name: Upload .deb
         uses: actions/upload-artifact@v4
         with:
-          name: SpotlightBounce-deb
+          name: Modern1216-deb
           path: packages/*.deb

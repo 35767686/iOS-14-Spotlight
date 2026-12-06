@@ -1,9 +1,9 @@
-Package: com.example.spotlightbounce
-Name: SpotlightBounce
+Package: com.4nn0y3dd.modern1216
+Name: Modern1216
 Depends: mobilesubstrate, preferenceloader, firmware (>= 12.0)
-Version: 1.1.0
+Version: 2.0.0
 Architecture: iphoneos-arm
-Description: Spotlight acilirken ayarlanabilir bounce (yaylanma) efekti ekler
-Maintainer: you
-Author: you
+Description: Spotlight bounce efekti ve iOS 16 tarzi kilit ekrani saat ozellestirmesi
+Maintainer: 4nn0y3dd
+Author: 4nn0y3dd
 Section: Tweaks

@@ -1,64 +1,99 @@
+// Modern1216 - yapimci: 4nn0y3dd
+// 1) Spotlight bounce efekti (kaydirirken + birakinca)
+// 2) iOS 16 tarzi kilit ekrani saat ozellestirmesi
+
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
+#import <substrate.h>
 
-static NSString *const kPrefsDomain = @"com.example.spotlightbounce";
-static CFStringRef const kPrefsNotif = CFSTR("com.example.spotlightbounce/prefschanged");
+static NSString *const kPrefsDomain = @"com.4nn0y3dd.modern1216";
+static CFStringRef const kPrefsNotif = CFSTR("com.4nn0y3dd.modern1216/prefschanged");
+
+#pragma mark - Ayar degiskenleri
 
 static BOOL    gEnabled  = YES;
-static CGFloat gDamping  = 0.45;   // dusuk = daha cok ziplar
-static CGFloat gScale    = 0.92;   // baslangic boyutu
-static CGFloat gDuration = 0.75;   // saniye
+static CGFloat gDamping  = 0.45;
+static CGFloat gScale    = 0.92;
+static CGFloat gDuration = 0.75;
+
+static BOOL     gClockEnabled   = YES;
+static NSString *gClockFont     = @"default";
+static NSString *gClockColor    = @"default";
+static NSString *gClockHex      = @"FFFFFF";
+static CGFloat  gClockScale     = 1.0;
+static BOOL     gClockDateColor = YES;
+
 static CFTimeInterval gLastBounce  = 0;
 static CFTimeInterval gLastGesture = 0;
+
+static __weak UIViewController *gSearchVC = nil;
+static __weak UIView *gDateView = nil;
 
 @interface SBSearchViewController : UIViewController
 @end
 
-#pragma mark - Ayarlar
+#pragma mark - Ayarlari oku
+
+static CFPropertyListRef PrefCopy(CFStringRef key) {
+    return CFPreferencesCopyAppValue(key, (__bridge CFStringRef)kPrefsDomain);
+}
 
 static double PrefDouble(CFStringRef key, double def) {
-    double result = def;
-    CFPropertyListRef v = CFPreferencesCopyAppValue(key, (__bridge CFStringRef)kPrefsDomain);
+    double r = def;
+    CFPropertyListRef v = PrefCopy(key);
     if (v) {
-        if (CFGetTypeID(v) == CFNumberGetTypeID()) {
-            CFNumberGetValue((CFNumberRef)v, kCFNumberDoubleType, &result);
-        }
+        if (CFGetTypeID(v) == CFNumberGetTypeID()) CFNumberGetValue((CFNumberRef)v, kCFNumberDoubleType, &r);
         CFRelease(v);
     }
-    return result;
+    return r;
 }
 
 static BOOL PrefBool(CFStringRef key, BOOL def) {
-    BOOL result = def;
-    CFPropertyListRef v = CFPreferencesCopyAppValue(key, (__bridge CFStringRef)kPrefsDomain);
+    BOOL r = def;
+    CFPropertyListRef v = PrefCopy(key);
     if (v) {
-        if (CFGetTypeID(v) == CFBooleanGetTypeID()) {
-            result = CFBooleanGetValue((CFBooleanRef)v);
-        } else if (CFGetTypeID(v) == CFNumberGetTypeID()) {
-            int n = 0;
-            CFNumberGetValue((CFNumberRef)v, kCFNumberIntType, &n);
-            result = (n != 0);
-        }
+        if (CFGetTypeID(v) == CFBooleanGetTypeID()) r = CFBooleanGetValue((CFBooleanRef)v);
+        else if (CFGetTypeID(v) == CFNumberGetTypeID()) { int n = 0; CFNumberGetValue((CFNumberRef)v, kCFNumberIntType, &n); r = (n != 0); }
         CFRelease(v);
     }
-    return result;
+    return r;
+}
+
+static NSString *PrefString(CFStringRef key, NSString *def) {
+    NSString *r = def;
+    CFPropertyListRef v = PrefCopy(key);
+    if (v) {
+        if (CFGetTypeID(v) == CFStringGetTypeID()) r = [(__bridge NSString *)v copy];
+        CFRelease(v);
+    }
+    return r;
 }
 
 static void LoadPrefs(void) {
     CFPreferencesAppSynchronize((__bridge CFStringRef)kPrefsDomain);
     gEnabled  = PrefBool(CFSTR("enabled"), YES);
-    gDamping  = MIN(MAX(PrefDouble(CFSTR("damping"),  0.45), 0.1), 1.0);
+    gDamping  = MIN(MAX(PrefDouble(CFSTR("damping"), 0.45), 0.1), 1.0);
     gScale    = MIN(MAX(PrefDouble(CFSTR("startScale"), 0.92), 0.5), 1.0);
     gDuration = MIN(MAX(PrefDouble(CFSTR("duration"), 0.75), 0.1), 2.0);
+
+    gClockEnabled   = PrefBool(CFSTR("clockEnabled"), YES);
+    gClockFont      = PrefString(CFSTR("clockFont"), @"default");
+    gClockColor     = PrefString(CFSTR("clockColor"), @"default");
+    gClockHex       = PrefString(CFSTR("clockHex"), @"FFFFFF");
+    gClockScale     = MIN(MAX(PrefDouble(CFSTR("clockScale"), 1.0), 0.8), 1.5);
+    gClockDateColor = PrefBool(CFSTR("clockDateColor"), YES);
 }
 
 static void PrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef u) {
     LoadPrefs();
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [gDateView setNeedsLayout];   // saat ayarlari aninda uygulansin
+    });
 }
 
-#pragma mark - Animasyonlar
+#pragma mark - Spotlight animasyonlari
 
-// Bir onceki spring animasyonunu iptal et (kaydirma tekrar baslarsa)
 static void CancelSpring(UIView *view) {
     [view.layer removeAnimationForKey:@"transform"];
 }
@@ -72,20 +107,113 @@ static void SpringToIdentity(UIView *view) {
           initialSpringVelocity:0.9
                         options:UIViewAnimationOptionAllowUserInteraction |
                                 UIViewAnimationOptionBeginFromCurrentState
-                     animations:^{
-        view.transform = CGAffineTransformIdentity;
-    } completion:nil];
+                     animations:^{ view.transform = CGAffineTransformIdentity; }
+                     completion:nil];
 }
 
-// Yedek yontem: kucuk baslayip yaylanarak buyu
+// Yedek: kucuk baslayip yaylanarak buyu
 static void BounceFromSmall(UIView *view) {
     if (!gEnabled || !view) return;
-    CFTimeInterval now = CACurrentMediaTime();
-    if (now - gLastBounce < 0.6) return;
+    if (CACurrentMediaTime() - gLastBounce < 0.6) return;
     CancelSpring(view);
     view.transform = CGAffineTransformMakeScale(gScale, gScale);
     SpringToIdentity(view);
 }
+
+// Kaydirma sirasinda (percent 0..1)
+static void SpotlightPull(double percent) {
+    if (!gEnabled) return;
+    UIView *v = gSearchVC.view;
+    if (!v) return;
+    gLastGesture = CACurrentMediaTime();
+    CancelSpring(v);
+    CGFloat p = MIN(MAX(percent, 0.0), 1.0);
+    // Kaydirirken yarim yola kadar buyur, kalani birakinca yaylanir
+    CGFloat s = gScale + (1.0 - gScale) * 0.5 * p;
+    v.transform = CGAffineTransformMakeScale(s, s);
+}
+
+static void SpotlightComplete(BOOL showing) {
+    if (!gEnabled) return;
+    UIView *v = gSearchVC.view;
+    if (!v) return;
+    gLastGesture = CACurrentMediaTime();
+    if (showing) {
+        SpringToIdentity(v);
+    } else {
+        CancelSpring(v);
+        [UIView animateWithDuration:0.2 animations:^{ v.transform = CGAffineTransformIdentity; }];
+    }
+}
+
+#pragma mark - Gesture metotlarini calisma aninda bul ve hook'la
+
+static NSMutableDictionary *gOrigChanged;
+static NSMutableDictionary *gOrigCompleted;
+
+static IMP FindOrig(NSMutableDictionary *d, id obj) {
+    for (Class c = object_getClass(obj); c; c = class_getSuperclass(c)) {
+        NSValue *v = d[NSStringFromClass(c)];
+        if (v) return (IMP)[v pointerValue];
+    }
+    return NULL;
+}
+
+static void Hook_changed(id self, SEL _cmd, id gesture, double percent) {
+    IMP o = FindOrig(gOrigChanged, self);
+    if (o) ((void (*)(id, SEL, id, double))o)(self, _cmd, gesture, percent);
+    SpotlightPull(percent);
+}
+
+static void Hook_completed(id self, SEL _cmd, id gesture, BOOL showing) {
+    IMP o = FindOrig(gOrigCompleted, self);
+    if (o) ((void (*)(id, SEL, id, BOOL))o)(self, _cmd, gesture, showing);
+    SpotlightComplete(showing);
+}
+
+static BOOL gGestureHooked = NO;
+
+static void HookGestureMethods(void) {
+    gOrigChanged   = [NSMutableDictionary dictionary];
+    gOrigCompleted = [NSMutableDictionary dictionary];
+
+    SEL selC = sel_registerName("searchGesture:changedPercentComplete:");
+    SEL selD = sel_registerName("searchGesture:completedShowing:");
+
+    unsigned int count = 0;
+    Class *classes = objc_copyClassList(&count);
+    for (unsigned int i = 0; i < count; i++) {
+        Class cls = classes[i];
+        unsigned int mc = 0;
+        Method *ms = class_copyMethodList(cls, &mc);
+        for (unsigned int j = 0; j < mc; j++) {
+            SEL s = method_getName(ms[j]);
+            const char *enc = method_getTypeEncoding(ms[j]);
+            if (!enc) continue;
+            if (s == selC && strchr(enc, 'd')) {
+                IMP orig = NULL;
+                MSHookMessageEx(cls, s, (IMP)Hook_changed, &orig);
+                if (orig) {
+                    gOrigChanged[NSStringFromClass(cls)] = [NSValue valueWithPointer:(void *)orig];
+                    gGestureHooked = YES;
+                    NSLog(@"[Modern1216] changedPercentComplete hook: %s", class_getName(cls));
+                }
+            } else if (s == selD && strchr(enc, 'B')) {
+                IMP orig = NULL;
+                MSHookMessageEx(cls, s, (IMP)Hook_completed, &orig);
+                if (orig) {
+                    gOrigCompleted[NSStringFromClass(cls)] = [NSValue valueWithPointer:(void *)orig];
+                    NSLog(@"[Modern1216] completedShowing hook: %s", class_getName(cls));
+                }
+            }
+        }
+        if (ms) free(ms);
+    }
+    if (classes) free(classes);
+    if (!gGestureHooked) NSLog(@"[Modern1216] UYARI: changedPercentComplete metodu bulunamadi");
+}
+
+#pragma mark - Spotlight hook'lari
 
 static BOOL IsSpotlightVC(UIViewController *vc) {
     NSString *n = NSStringFromClass([vc class]);
@@ -94,60 +222,137 @@ static BOOL IsSpotlightVC(UIViewController *vc) {
            [n isEqualToString:@"SPUISearchViewController"];
 }
 
-#pragma mark - Hooks
-
-// Yedek: gesture hook'u calismazsa Spotlight acilinca bounce yap
 %hook UIViewController
+- (void)viewDidLoad {
+    %orig;
+    if ([NSStringFromClass([self class]) isEqualToString:@"SBSearchViewController"] ||
+        [NSStringFromClass([self class]) isEqualToString:@"SBHomeScreenSpotlightViewController"]) {
+        gSearchVC = self;
+    }
+}
+- (void)viewWillAppear:(BOOL)animated {
+    %orig;
+    if ([NSStringFromClass([self class]) isEqualToString:@"SBSearchViewController"] ||
+        [NSStringFromClass([self class]) isEqualToString:@"SBHomeScreenSpotlightViewController"]) {
+        gSearchVC = self;
+    }
+}
+// Yedek: kaydirma hook'u calismazsa Spotlight acilinca bounce yap
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     if (IsSpotlightVC(self)) {
-        // Kaydirma sirasinda zaten efekt uygulandiysa tekrar yapma
         if (CACurrentMediaTime() - gLastGesture < 2.0) return;
-        NSLog(@"[SpotlightBounce] fallback viewDidAppear: %@", NSStringFromClass([self class]));
+        NSLog(@"[Modern1216] fallback viewDidAppear: %@", NSStringFromClass([self class]));
         BounceFromSmall(self.view);
     }
 }
 %end
 
-// Ana yontem: parmak kaydirirken efekt, birakinca bounce
-%group SearchGesture
-%hook SBSearchViewController
+#pragma mark - Kilit ekrani saati (iOS 16 tarzi)
 
-// Kaydirma boyunca surekli cagrilir (percent: 0.0 - 1.0)
-- (void)searchGesture:(id)gesture changedPercentComplete:(double)percent {
-    %orig;
-    if (!gEnabled) return;
-    gLastGesture = CACurrentMediaTime();
-
-    UIView *v = self.view;
-    CancelSpring(v);
-
-    CGFloat p = MIN(MAX(percent, 0.0), 1.0);
-    // Kaydirirken sadece yarim yola kadar buyur; kalan kismi birakinca
-    // yaylanarak (overshoot ile) tamamlanir -> gercek bounce hissi
-    CGFloat s = gScale + (1.0 - gScale) * 0.5 * p;
-    v.transform = CGAffineTransformMakeScale(s, s);
+static UIColor *ColorFromHex(NSString *s) {
+    s = [[s stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] uppercaseString];
+    if ([s hasPrefix:@"#"]) s = [s substringFromIndex:1];
+    if (s.length != 6) return nil;
+    unsigned int v = 0;
+    if (![[NSScanner scannerWithString:s] scanHexInt:&v]) return nil;
+    return [UIColor colorWithRed:((v >> 16) & 0xFF) / 255.0
+                           green:((v >> 8) & 0xFF) / 255.0
+                            blue:(v & 0xFF) / 255.0 alpha:1.0];
 }
 
-- (void)searchGesture:(id)gesture completedShowing:(BOOL)showing {
-    %orig;
-    if (!gEnabled) return;
-    gLastGesture = CACurrentMediaTime();
-    NSLog(@"[SpotlightBounce] completedShowing:%d", showing);
+static UIColor *ClockColor(void) {
+    NSString *c = gClockColor;
+    if ([c isEqualToString:@"default"]) return nil;
+    if ([c isEqualToString:@"custom"])  return ColorFromHex(gClockHex);
+    NSDictionary *map = @{
+        @"white":  @"FFFFFF", @"red":    @"FF453A", @"orange": @"FF9F0A",
+        @"yellow": @"FFD60A", @"green":  @"32D74B", @"mint":   @"66D4CF",
+        @"blue":   @"0A84FF", @"purple": @"BF5AF2", @"pink":   @"FF375F"
+    };
+    return ColorFromHex(map[c]);
+}
 
-    UIView *v = self.view;
-    if (showing) {
-        SpringToIdentity(v);                 // bounce
-    } else {
-        CancelSpring(v);
-        [UIView animateWithDuration:0.2 animations:^{
-            v.transform = CGAffineTransformIdentity;
-        }];
+static UIFont *ClockFont(CGFloat size, UIFont *current) {
+    NSString *f = gClockFont;
+    NSString *name = nil;
+    if ([f isEqualToString:@"bold"])      return [UIFont systemFontOfSize:size weight:UIFontWeightHeavy];
+    if ([f isEqualToString:@"thin"])      name = @"HelveticaNeue-UltraLight";
+    else if ([f isEqualToString:@"rounded"])   name = @"ArialRoundedMTBold";
+    else if ([f isEqualToString:@"serif"])     name = @"Georgia-Bold";
+    else if ([f isEqualToString:@"mono"])      name = @"Menlo-Bold";
+    else if ([f isEqualToString:@"condensed"]) name = @"AvenirNextCondensed-Heavy";
+    UIFont *font = name ? [UIFont fontWithName:name size:size] : nil;
+    return font ?: [current fontWithSize:size];   // varsayilan: sadece boyut
+}
+
+static id SafeValue(id obj, NSString *key) {
+    @try { return [obj valueForKey:key]; } @catch (__unused NSException *e) { return nil; }
+}
+
+static const void *kBaseSizeKey = &kBaseSizeKey;
+
+static void ApplyColor(id label, UIColor *color) {
+    if (!label || !color) return;
+    if ([label respondsToSelector:@selector(setTextColor:)]) {
+        UIColor *cur = [label respondsToSelector:@selector(textColor)] ? [label textColor] : nil;
+        if (!cur || !CGColorEqualToColor(cur.CGColor, color.CGColor)) {
+            [label setTextColor:color];
+        }
     }
 }
 
+static void ApplyClockStyle(UIView *dateView) {
+    if (!gClockEnabled || !dateView) return;
+
+    id timeLabel = SafeValue(dateView, @"_timeLabel");
+    if (!timeLabel || ![timeLabel respondsToSelector:@selector(font)] ||
+        ![timeLabel respondsToSelector:@selector(setFont:)]) return;
+
+    UIFont *cur = [timeLabel font];
+    if (!cur) return;
+
+    NSNumber *base = objc_getAssociatedObject(timeLabel, kBaseSizeKey);
+    if (!base) {
+        base = @(cur.pointSize);
+        objc_setAssociatedObject(timeLabel, kBaseSizeKey, base, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    UIFont *target = ClockFont([base doubleValue] * gClockScale, cur);
+    BOOL changed = NO;
+    if (target && (![cur.fontName isEqualToString:target.fontName] ||
+                   fabs(cur.pointSize - target.pointSize) > 0.1)) {
+        UIView *tv = (UIView *)timeLabel;
+        CGPoint c = tv.center;
+        [timeLabel setFont:target];
+        if ([tv respondsToSelector:@selector(sizeToFit)]) [tv sizeToFit];
+        tv.center = CGPointMake(CGRectGetMidX(dateView.bounds), c.y);
+        changed = YES;
+    }
+
+    UIColor *color = ClockColor();
+    if (color) {
+        ApplyColor(timeLabel, color);
+        if (gClockDateColor) {
+            id sub = SafeValue(dateView, @"_dateSubtitleView");
+            id lbl = sub ? SafeValue(sub, @"_label") : nil;
+            ApplyColor(lbl ?: sub, color);
+        }
+    }
+    if (changed) NSLog(@"[Modern1216] saat stili uygulandi: %@ %.0f", target.fontName, target.pointSize);
+}
+
+%group ClockHooks
+%hook SBFLockScreenDateView
+- (void)layoutSubviews {
+    %orig;
+    gDateView = self;
+    ApplyClockStyle(self);
+}
 %end
 %end
+
+#pragma mark - Baslangic
 
 %ctor {
     LoadPrefs();
@@ -155,7 +360,10 @@ static BOOL IsSpotlightVC(UIViewController *vc) {
                                     NULL, PrefsChanged, kPrefsNotif, NULL,
                                     CFNotificationSuspensionBehaviorCoalesce);
     %init;
-    if (objc_getClass("SBSearchViewController")) {
-        %init(SearchGesture);
+    HookGestureMethods();
+    if (objc_getClass("SBFLockScreenDateView")) {
+        %init(ClockHooks);
+    } else {
+        NSLog(@"[Modern1216] SBFLockScreenDateView bulunamadi");
     }
 }

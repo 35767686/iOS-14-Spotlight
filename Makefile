@@ -5,11 +5,11 @@ INSTALL_TARGET_PROCESSES = SpringBoard
 
 include $(THEOS)/makefiles/common.mk
 
-TWEAK_NAME = SpotlightBounce
-SpotlightBounce_FILES = Tweak.xm
-SpotlightBounce_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
+TWEAK_NAME = Modern1216
+Modern1216_FILES = Tweak.xm
+Modern1216_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
 
-SUBPROJECTS += spotlightbounceprefs
+SUBPROJECTS += modern1216prefs
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 include $(THEOS_MAKE_PATH)/aggregate.mk

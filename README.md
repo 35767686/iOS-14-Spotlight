@@ -1,13 +1,17 @@
-# SpotlightBounce
+# Modern1216
 
-iOS 12 jailbreak tweak: Spotlight acilirken (ana ekranda asagi cekince) bounce / yaylanma efekti ekler.
-Ayarlar -> SpotlightBounce'tan acma/kapama, damping, baslangic boyutu ve sure ayarlanabilir (respring gerekmez).
+Yapimci: **4nn0y3dd**
+
+iOS 12 jailbreak tweak:
+- Spotlight (ana ekranda asagi cekince) bounce / yaylanma efekti
+- iOS 16 tarzi kilit ekrani saat ozellestirmesi (yazi tipi, renk, boyut)
+
+Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
 
 ## Derleme (GitHub Actions)
 1. Repoya push et (`.github` klasoru dahil).
-2. **Actions** -> son "Build tweak" calismasi -> **Artifacts** -> `SpotlightBounce-deb`.
+2. Actions -> son calisma -> Artifacts -> `Modern1216-deb`.
 3. `.deb` dosyasini kur, respring at.
 
 ## Sorun giderme
-Cihazda Console / `idevicesyslog` ile `SpotlightBounce` kelimesini filtrele.
-Spotlight acilinca `[SpotlightBounce] ...` satiri gorunuyorsa hook calisiyordur.
+Console / `idevicesyslog` ile `Modern1216` kelimesini filtrele.
