@@ -11,6 +11,8 @@
 
 NSString *const M12ReloadNotification = @"M12WidgetsReload";
 UIFont *(^M12FontProvider)(CGFloat size, UIFontWeight weight) = nil;
+UIFont *(^M12ClockFontProvider)(CGFloat size) = nil;
+UIColor *(^M12TintProvider)(void) = nil;
 
 static NSString *const kDomain = @"com.4nn0y3dd.modern1216";
 static CFStringRef const kNotifyName = CFSTR("com.4nn0y3dd.modern1216/prefschanged");
@@ -438,7 +440,7 @@ NSString *M12InlineText(void) {
 
         BOOL bg = M12PrefBool(@"widgetBg", YES);
         double a = MIN(MAX(M12PrefDouble(@"widgetAlpha", 0.18), 0.0), 0.6);
-        self.backgroundColor = bg ? [UIColor colorWithWhite:1.0 alpha:a] : [UIColor clearColor];
+        self.backgroundColor = bg ? [_tint colorWithAlphaComponent:a] : [UIColor clearColor];
 
         _track = [CAShapeLayer layer];
         _ring = [CAShapeLayer layer];
@@ -501,7 +503,7 @@ NSString *M12InlineText(void) {
         _hasRing = NO;
         _track.hidden = _ring.hidden = YES;
         if (_editing) {
-            self.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.10];
+            self.backgroundColor = [_tint colorWithAlphaComponent:0.12];
         } else {
             self.backgroundColor = [UIColor clearColor];
         }
@@ -727,6 +729,9 @@ static const void *kLookKey = &kLookKey;
     M12WidgetBar *_bar;
     NSMutableArray<UIButton *> *_hits;
     UIScrollView *_list;
+    UISegmentedControl *_modeSeg;   // 0 = widget'lar, 1 = saat
+    UILabel *_preview;
+    NSInteger _mode;
     NSArray<NSString *> *_listIDs;
     NSInteger _sel;        // 0 = satir ici, 1...4 = yuva
     UIColor *_tint;
@@ -788,6 +793,18 @@ static const void *kLookKey = &kLookKey;
         [_inlineBtn addTarget:self action:@selector(selectInline) forControlEvents:UIControlEventTouchUpInside];
         [self addSubview:_inlineBtn];
 
+        _modeSeg = [[UISegmentedControl alloc] initWithItems:@[@"Widget'lar", @"Saat"]];
+        _modeSeg.selectedSegmentIndex = 0;
+        [_modeSeg addTarget:self action:@selector(modeChanged:) forControlEvents:UIControlEventValueChanged];
+        [self addSubview:_modeSeg];
+
+        _preview = [[UILabel alloc] init];
+        _preview.textAlignment = NSTextAlignmentCenter;
+        _preview.adjustsFontSizeToFitWidth = YES;
+        _preview.minimumScaleFactor = 0.5;
+        _preview.hidden = YES;
+        [self addSubview:_preview];
+
         _bar = [[M12WidgetBar alloc] init];
         _bar.tint = _tint;
         _bar.editing = YES;
@@ -812,7 +829,28 @@ static const void *kLookKey = &kLookKey;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-- (void)externalReload:(NSNotification *)n { [self refreshInlineTitle]; }
+- (void)externalReload:(NSNotification *)n {
+    [self refreshInlineTitle];
+    // ayarlar (font / renk) arka planda yuklendikten sonra onizlemeyi yenile
+    __weak M12Editor *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf refreshPreview];
+    });
+}
+
+- (void)refreshPreview {
+    UIColor *t = M12TintProvider ? M12TintProvider() : nil;
+    if (t && ![t isEqual:_tint]) {
+        _tint = t;
+        _bar.tint = t;
+        [self refreshInlineTitle];
+    }
+    NSDateFormatter *df = [[NSDateFormatter alloc] init];
+    df.dateFormat = @"H:mm";
+    _preview.text = [df stringFromDate:[NSDate date]];
+    _preview.font = M12ClockFontProvider ? M12ClockFontProvider(76) : [UIFont systemFontOfSize:76 weight:UIFontWeightBold];
+    _preview.textColor = _tint;
+}
 
 - (NSArray<NSString *> *)layoutValues { return @[@"4s", @"2r", @"r2s", @"2sr"]; }
 
@@ -823,7 +861,21 @@ static const void *kLookKey = &kLookKey;
     [self refreshInlineTitle];
     [self rebuildHits];
     [self rebuildList];
+    [self applyMode];
     [self setNeedsLayout];
+}
+
+- (void)applyMode {
+    BOOL clock = (_mode == 1);
+    _inlineBtn.hidden = clock;
+    _bar.hidden = clock;
+    _seg.hidden = clock;
+    for (UIButton *b in _hits) b.hidden = clock;
+    _preview.hidden = !clock;
+    _hint.text = clock ? @"Saatin yazı tipini, kalınlığını, rengini ve boyutunu seç. Değişiklikler anında uygulanır."
+                       : @"Düzenlemek için bir yuvaya dokun, sonra aşağıdan widget seç.";
+    if (clock) { [self refreshPreview]; [self rebuildClockList]; }
+    else [self rebuildList];
 }
 
 - (void)refreshInlineTitle {
@@ -887,6 +939,114 @@ static const void *kLookKey = &kLookKey;
     _list.contentSize = CGSizeMake(w, y);
 }
 
+static const void *kChipKeyK = &kChipKeyK;
+static const void *kChipValK = &kChipValK;
+
+- (void)rebuildClockList {
+    for (UIView *v in _list.subviews) [v removeFromSuperview];
+    CGFloat w = self.bounds.size.width - 40, y = 0;
+    NSArray *sections = @[
+        @{@"title": @"Yazı Tipi", @"key": @"clockFont", @"def": @"sf",
+          @"titles": @[@"SF Pro", @"Rounded", @"New York", @"Compact", @"Mono"],
+          @"values": @[@"sf", @"rounded", @"serif", @"condensed", @"mono"]},
+        @{@"title": @"Kalınlık", @"key": @"clockWeight", @"def": @"bold",
+          @"titles": @[@"İnce", @"Hafif", @"Normal", @"Orta", @"Yarı Kalın", @"Kalın", @"Ekstra", @"Siyah"],
+          @"values": @[@"thin", @"light", @"regular", @"medium", @"semibold", @"bold", @"heavy", @"black"]},
+        @{@"title": @"Renk", @"key": @"clockColor", @"def": @"default",
+          @"titles": @[@"Otomatik", @"Beyaz", @"Kırmızı", @"Turuncu", @"Sarı", @"Yeşil", @"Nane", @"Mavi", @"Mor", @"Pembe"],
+          @"values": @[@"default", @"white", @"red", @"orange", @"yellow", @"green", @"mint", @"blue", @"purple", @"pink"]}
+    ];
+    UIColor *gold = [UIColor colorWithRed:1.0 green:0.84 blue:0.04 alpha:1];
+    for (NSDictionary *sec in sections) {
+        UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(2, y, w, 20)];
+        t.text = sec[@"title"];
+        t.textColor = [UIColor colorWithWhite:1 alpha:0.6];
+        t.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+        [_list addSubview:t];
+        UIScrollView *row = [[UIScrollView alloc] initWithFrame:CGRectMake(0, y + 22, w, 40)];
+        row.showsHorizontalScrollIndicator = NO;
+        NSString *cur = M12PrefString(sec[@"key"], sec[@"def"]);
+        CGFloat x = 0;
+        NSArray *titles = sec[@"titles"], *values = sec[@"values"];
+        for (NSUInteger i = 0; i < titles.count; i++) {
+            UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+            BOOL on = [values[i] isEqualToString:cur];
+            [b setTitle:titles[i] forState:UIControlStateNormal];
+            b.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+            [b setTitleColor:(on ? [UIColor blackColor] : [UIColor whiteColor]) forState:UIControlStateNormal];
+            b.backgroundColor = on ? gold : [UIColor colorWithWhite:1 alpha:0.12];
+            b.layer.cornerRadius = 12;
+            CGFloat bw = ceil([titles[i] sizeWithAttributes:@{NSFontAttributeName: b.titleLabel.font}].width) + 28;
+            b.frame = CGRectMake(x, 0, bw, 36);
+            x += bw + 8;
+            objc_setAssociatedObject(b, kChipKeyK, sec[@"key"], OBJC_ASSOCIATION_COPY_NONATOMIC);
+            objc_setAssociatedObject(b, kChipValK, values[i], OBJC_ASSOCIATION_COPY_NONATOMIC);
+            [b addTarget:self action:@selector(chipTapped:) forControlEvents:UIControlEventTouchUpInside];
+            [row addSubview:b];
+        }
+        row.contentSize = CGSizeMake(x, 36);
+        [_list addSubview:row];
+        y += 72;
+    }
+
+    // Boyut
+    UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(2, y, w, 20)];
+    st.text = @"Boyut";
+    st.textColor = [UIColor colorWithWhite:1 alpha:0.6];
+    st.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    [_list addSubview:st];
+    UISlider *sl = [[UISlider alloc] initWithFrame:CGRectMake(0, y + 24, w, 32)];
+    sl.minimumValue = 0.8; sl.maximumValue = 1.5;
+    sl.value = (float)M12PrefDouble(@"clockScale", 1.0);
+    sl.continuous = NO;
+    sl.minimumTrackTintColor = gold;
+    [sl addTarget:self action:@selector(scaleChanged:) forControlEvents:UIControlEventValueChanged];
+    [_list addSubview:sl];
+    y += 64;
+
+    // Tarih saatin ustunde
+    UILabel *dl = [[UILabel alloc] initWithFrame:CGRectMake(2, y + 4, w - 70, 28)];
+    dl.text = @"Tarih saatin üstünde";
+    dl.textColor = [UIColor whiteColor];
+    dl.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
+    [_list addSubview:dl];
+    UISwitch *sw = [[UISwitch alloc] init];
+    sw.on = M12PrefBool(@"clockDateAbove", YES);
+    sw.onTintColor = gold;
+    sw.frame = CGRectMake(w - sw.frame.size.width, y + 2, sw.frame.size.width, sw.frame.size.height);
+    [sw addTarget:self action:@selector(dateAboveChanged:) forControlEvents:UIControlEventValueChanged];
+    [_list addSubview:sw];
+    y += 48;
+
+    _list.contentSize = CGSizeMake(w, y);
+}
+
+- (void)chipTapped:(UIButton *)b {
+    [self tick];
+    NSString *key = objc_getAssociatedObject(b, kChipKeyK);
+    NSString *val = objc_getAssociatedObject(b, kChipValK);
+    if (!key || !val) return;
+    M12PrefSet(key, val);
+    [self rebuildClockList];
+    [self refreshPreview];   // yeni ayar 0.2 sn sonra tekrar okunur (externalReload)
+}
+
+- (void)scaleChanged:(UISlider *)s {
+    M12PrefSet(@"clockScale", @(round(s.value * 20.0) / 20.0));
+}
+
+- (void)dateAboveChanged:(UISwitch *)s {
+    [self tick];
+    M12PrefSet(@"clockDateAbove", @(s.on));
+}
+
+- (void)modeChanged:(UISegmentedControl *)s {
+    [self tick];
+    _mode = s.selectedSegmentIndex;
+    [self applyMode];
+    [self setNeedsLayout];
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat W = self.bounds.size.width, H = self.bounds.size.height;
@@ -894,10 +1054,11 @@ static const void *kLookKey = &kLookKey;
     _head.frame = CGRectMake(60, top, W - 120, 28);
     _done.frame = CGRectMake(W - 80, top - 2, 70, 32);
     _hint.frame = CGRectMake(24, top + 32, W - 48, 36);
-    _inlineBtn.frame = CGRectMake(20, top + 80, W - 40, 44);
+    _modeSeg.frame = CGRectMake(20, top + 74, W - 40, 32);
+    _inlineBtn.frame = CGRectMake(20, top + 122, W - 40, 44);
 
     CGSize bs = [M12WidgetBar barSize];
-    CGFloat by = top + 140;
+    CGFloat by = top + 182;
     _bar.frame = CGRectMake((W - bs.width) / 2, by, bs.width, bs.height);
     [_bar layoutIfNeeded];
     NSUInteger k = 0;
@@ -916,6 +1077,12 @@ static const void *kLookKey = &kLookKey;
     CGFloat ly = CGRectGetMaxY(_seg.frame) + 18;
     CGFloat bottomPad = MAX(self.safeAreaInsets.bottom, 12) + 8;
     _list.frame = CGRectMake(20, ly, W - 40, MAX(H - ly - bottomPad, 80));
+
+    if (_mode == 1) {   // saat modu: onizleme + secenek listesi
+        _preview.frame = CGRectMake(20, top + 118, W - 40, 100);
+        CGFloat cy = CGRectGetMaxY(_preview.frame) + 12;
+        _list.frame = CGRectMake(20, cy, W - 40, MAX(H - cy - bottomPad, 80));
+    }
 }
 
 #pragma mark Eylemler

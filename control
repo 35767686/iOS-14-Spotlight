@@ -1,7 +1,7 @@
 Package: com.4nn0y3dd.modern1216
 Name: Modern1216
 Depends: mobilesubstrate, preferenceloader, firmware (>= 12.0)
-Version: 3.0.0
+Version: 3.1.0
 Architecture: iphoneos-arm
 Description: Spotlight bounce efekti, iOS 16 tarzi kilit ekrani saati ve widget'lari
 Maintainer: 4nn0y3dd

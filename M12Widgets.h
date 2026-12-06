@@ -7,6 +7,9 @@ FOUNDATION_EXPORT NSString *const M12ReloadNotification;
 
 // Tweak.xm burayi doldurur: saat yazi tipiyle ayni aileden font verir
 FOUNDATION_EXPORT UIFont *(^M12FontProvider)(CGFloat size, UIFontWeight weight);
+// Saat onizlemesi icin: ayarlardaki saat fontu / kalinligi ve su anki (otomatik dahil) renk
+FOUNDATION_EXPORT UIFont *(^M12ClockFontProvider)(CGFloat size);
+FOUNDATION_EXPORT UIColor *(^M12TintProvider)(void);
 
 #pragma mark - Ayar yardimcilari
 FOUNDATION_EXPORT NSString *M12PrefString(NSString *key, NSString *def);

@@ -35,6 +35,8 @@ static BOOL     gListShift  = YES;
 static BOOL     gLockEdit   = YES;
 static CGFloat  gWidgetY    = 0;
 static NSString *gInlineType = @"none";
+static BOOL     gBounceRelease = NO;   // birakinca yaylanma (varsayilan KAPALI)
+static BOOL     gListBottom    = NO;   // bildirimleri alta yasla (deneysel)
 
 static CFTimeInterval gLastBounce  = 0;
 static CFTimeInterval gLastGesture = 0;
@@ -106,6 +108,8 @@ static void LoadPrefs(void) {
     gLockEdit   = PrefBool(CFSTR("lockEdit"), YES);
     gWidgetY    = MIN(MAX(PrefDouble(CFSTR("widgetY"), 0), -40), 80);
     gInlineType = PrefString(CFSTR("inlineWidget"), @"none");
+    gBounceRelease = PrefBool(CFSTR("bounceRelease"), NO);
+    gListBottom    = PrefBool(CFSTR("listBottom"), NO);
 }
 
 static void PrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef u) {
@@ -226,9 +230,9 @@ static void SpotlightPull(double percent) {
 static void SpotlightComplete(BOOL showing) {
     if (!gEnabled || !gSearchVC.view) return;
     gLastGesture = CACurrentMediaTime();
-    if (showing) {
+    if (showing && gBounceRelease) {
         SpringToIdentity();
-    } else {
+    } else {   // yaylanma yok: sadece yumusakca normal boyuta don
         NSArray<UIView *> *targets = SpotlightTargets();
         CGFloat cur = targets.firstObject.layer.transform.m11;
         [CATransaction begin];
@@ -341,6 +345,7 @@ static BOOL IsSpotlightVC(UIViewController *vc) {
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     if (IsSpotlightVC(self)) {
+        if (!gBounceRelease) return;   // yaylanma kapali
         if (CACurrentMediaTime() - gLastGesture < 2.0) return;
         NSLog(@"[Modern1216] fallback viewDidAppear: %@", NSStringFromClass([self class]));
         BounceFromSmall();
@@ -373,8 +378,32 @@ static UIColor *ClockColor(void) {
     return ColorFromHex(map[c]);
 }
 
+static id SafeValue(id obj, NSString *key);
+
+// "Otomatik" renk: iOS'un duvar kagidina gore sectigi saat rengi (beyaz / siyah / renkli)
+static UIColor *AutoClockColor(UIView *dv) {
+    UIColor *c = nil;
+    if (dv) {
+        id ls = SafeValue(dv, @"legibilitySettings");
+        id p = ls ? SafeValue(ls, @"primaryColor") : nil;
+        if ([p isKindOfClass:[UIColor class]]) c = p;
+        if (!c) {
+            id tl = SafeValue(dv, @"_timeLabel");
+            if (tl && [tl respondsToSelector:@selector(textColor)]) {
+                id v = ((id (*)(id, SEL))objc_msgSend)(tl, @selector(textColor));
+                if ([v isKindOfClass:[UIColor class]]) c = v;
+            }
+        }
+    }
+    if (!c) return [UIColor whiteColor];
+    CGFloat r, g, b, a, w;
+    if ([c getRed:&r green:&g blue:&b alpha:&a]) return [UIColor colorWithRed:r green:g blue:b alpha:1.0];
+    if ([c getWhite:&w alpha:&a]) return [UIColor colorWithWhite:w alpha:1.0];
+    return [UIColor whiteColor];
+}
+
 static UIColor *ClockTint(void) {
-    return ClockColor() ?: [UIColor whiteColor];
+    return ClockColor() ?: AutoClockColor(gDateView);
 }
 
 #pragma mark - Ozel fontlar (SF Pro Rounded, New York vb.)
@@ -624,12 +653,80 @@ static UIView *FindListView(UIView *root, UIView *dateView, int depth) {
     return nil;
 }
 
+// "Daha eski bildirim yok" yazisi (ve benzeri ipucu view'lari)
+static NSHashTable *gHints;
+static CFTimeInterval gHintSearchAt = 0;
+
+static void CollectHints(UIView *root, NSMutableArray *out, int depth, UIView *skip) {
+    if (depth > 12) return;
+    for (UIView *s in root.subviews) {
+        if (s == skip) continue;
+        NSString *n = NSStringFromClass([s class]);
+        BOOL hit = [n rangeOfString:@"RevealHint" options:NSCaseInsensitiveSearch].location != NSNotFound;
+        if (!hit && [s isKindOfClass:[UILabel class]]) {
+            NSString *t = ((UILabel *)s).text.lowercaseString;
+            hit = t.length && ([t containsString:@"older notification"] ||
+                               [t containsString:@"eski bildirim"] ||
+                               [t containsString:@"no older"]);
+        }
+        if (hit) { [out addObject:s]; continue; }
+        CollectHints(s, out, depth + 1, skip);
+    }
+}
+
+static void ApplyHints(UIView *dateView, CGFloat total) {
+    UIWindow *w = dateView.window;
+    if (!w) return;
+    if (!gHints) gHints = [NSHashTable weakObjectsHashTable];
+    BOOL stale = NO;
+    for (UIView *h in gHints) if (h.window != w) stale = YES;
+    CFTimeInterval now = CACurrentMediaTime();
+    if ((gHints.count == 0 || stale) && now - gHintSearchAt > 1.5) {
+        gHintSearchAt = now;
+        [gHints removeAllObjects];
+        NSMutableArray *found = [NSMutableArray array];
+        CollectHints(w, found, 0, dateView);
+        for (UIView *h in found) {
+            if (gListView && [h isDescendantOfView:gListView]) continue;   // liste ile zaten kayiyor
+            [gHints addObject:h];
+        }
+        if (found.count) NSLog(@"[Modern1216] ipucu view'lari: %lu", (unsigned long)found.count);
+    }
+    CGAffineTransform want = CGAffineTransformMakeTranslation(0, total);
+    for (UIView *h in gHints) {
+        if (!CGAffineTransformEqualToTransform(h.transform, want)) h.transform = want;
+    }
+}
+
+// Bildirimler alta yaslandiginda, yeni bildirim gelince yeniden hesapla
+static NSTimer *gListTimer;
+static CGFloat gLastContentH = -1;
+
+static void EnsureListTimer(void) {
+    if (!gListBottom) {
+        [gListTimer invalidate];
+        gListTimer = nil;
+        return;
+    }
+    if (gListTimer) return;
+    gListTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
+        UIView *lv = gListView;
+        if (!gListBottom || !gDateView.window || !lv) return;
+        if ([lv isKindOfClass:[UIScrollView class]]) {
+            CGFloat h = ((UIScrollView *)lv).contentSize.height;
+            if (fabs(h - gLastContentH) > 0.5) { gLastContentH = h; [gDateView setNeedsLayout]; }
+        }
+    }];
+}
+
 // Widget sirasi icin yer acmak uzere bildirim listesini asagi kaydir
+// (istenirse bildirimler iOS 16 gibi ekranin altina yaslanir)
 static void ShiftList(UIView *dateView, CGFloat shift) {
+    EnsureListTimer();
     UIView *lv = gListView;
     if (!lv || !lv.window) {
         gListView = nil;
-        if (shift == 0 || !dateView.window) return;
+        if ((shift == 0 && !gListBottom) || !dateView.window) { ApplyHints(dateView, 0); return; }
         CFTimeInterval now = CACurrentMediaTime();
         if (now - gListSearchAt < 1.0) return;
         gListSearchAt = now;
@@ -638,8 +735,16 @@ static void ShiftList(UIView *dateView, CGFloat shift) {
         NSLog(@"[Modern1216] bildirim listesi: %@", NSStringFromClass([lv class]));
         gListView = lv;
     }
-    CGAffineTransform want = CGAffineTransformMakeTranslation(0, shift);
+    CGFloat total = shift;
+    if (gListBottom && [lv isKindOfClass:[UIScrollView class]]) {
+        UIScrollView *sv = (UIScrollView *)lv;
+        CGFloat contentH = sv.contentSize.height + sv.contentInset.top + sv.contentInset.bottom;
+        CGFloat room = sv.bounds.size.height - contentH - 90.0;   // altta kamera / kilit ipucu payi
+        if (room > total) total = MIN(floor(room), sv.bounds.size.height * 0.75);
+    }
+    CGAffineTransform want = CGAffineTransformMakeTranslation(0, total);
     if (!CGAffineTransformEqualToTransform(lv.transform, want)) lv.transform = want;
+    ApplyHints(dateView, total);
 }
 
 static void ApplyWidgets(UIView *dateView, UIView *tv, UIView *sub) {
@@ -768,6 +873,10 @@ static void ApplyLockScreen(UIView *dateView) {
     M12FontProvider = ^UIFont *(CGFloat size, UIFontWeight weight) {
         return FontFor(gClockFont, weight, size);
     };
+    M12ClockFontProvider = ^UIFont *(CGFloat size) {
+        return FontFor(gClockFont, WeightFor(gClockWeight), size);
+    };
+    M12TintProvider = ^UIColor *(void) { return ClockTint(); };
     M12WidgetsStartServices();
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                                     NULL, PrefsChanged, kPrefsNotif, NULL,
@@ -775,6 +884,7 @@ static void ApplyLockScreen(UIView *dateView) {
     [[NSNotificationCenter defaultCenter] addObserverForName:M12ReloadNotification object:nil
                                                        queue:[NSOperationQueue mainQueue]
                                                   usingBlock:^(NSNotification *n) {
+        LoadPrefs();
         [gDateView setNeedsLayout];
     }];
     %init;

@@ -18,6 +18,15 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
   Bir yuvaya dokun, asagidan widget sec, "Bitti". Ayni seyler Ayarlar -> Modern1216'da da var.
 - Hava durumu Open-Meteo'dan (anahtarsiz) cekilir; sehri Ayarlar'dan yaz.
 
+## 3.1.0 degisiklikleri
+- **Spotlight:** birakinca yaylanma artik KAPALI (Ayarlar -> "Birakinca Yaylanma" ile acilabilir).
+- **Otomatik renk:** Renk = "Otomatik" iken widget'lar ve satir ici tarih, iOS'un duvar kagidina gore
+  sectigi saat rengini (beyaz/siyah/renkli) takip eder. Widget arka plani da ayni renkten uretilir.
+- **Saat duzenleme:** kilit ekraninda uzun bas -> ust kisimdaki "Saat" sekmesi: yazi tipi, kalinlik, renk,
+  boyut, tarih ustte/altta. Canli onizleme var.
+- **"Daha eski bildirim yok" yazisi** artik widget'larla birlikte asagi iner.
+- **Bildirimleri Alta Yasla (deneysel):** bildirimler iOS 16 gibi ekranin altina yaslanir. Varsayilan kapali.
+
 ## Derleme (GitHub Actions)
 1. Repoya push et (`.github` klasoru dahil).
 2. Actions -> son calisma -> Artifacts -> `Modern1216-deb`.
@@ -27,6 +36,7 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
 Console / `idevicesyslog` ile `Modern1216` kelimesini filtrele.
 - `bildirim listesi bulunamadi`: widget'larin altindaki bildirimler kaymiyor demektir,
   Ayarlar'dan "Bildirimleri Asagi Kaydir"i kapat ya da dikey konumu ayarla.
+- `ipucu view'lari: N`: "daha eski bildirim yok" yazisi bulundu ve kaydirildi. Hic yazmiyorsa yazi bulunamamistir.
 - `SBFLockScreenDateView bulunamadi`: saat/widget kismi baglanamamis.
 
 ## Fontlar

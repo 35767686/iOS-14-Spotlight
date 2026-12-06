@@ -25,6 +25,20 @@
 			<string>Etkin</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>bounceRelease</string>
+			<key>label</key>
+			<string>Bırakınca Yaylanma</string>
+		</dict>
+		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
@@ -219,7 +233,7 @@
 			<string>Renk</string>
 			<key>validTitles</key>
 			<array>
-				<string>Varsayılan</string>
+				<string>Otomatik (duvar kağıdına uyar)</string>
 				<string>Beyaz</string>
 				<string>Kırmızı</string>
 				<string>Turuncu</string>
@@ -679,6 +693,20 @@
 			<string>widgetListShift</string>
 			<key>label</key>
 			<string>Bildirimleri Aşağı Kaydır</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>listBottom</string>
+			<key>label</key>
+			<string>Bildirimleri Alta Yasla (deneysel)</string>
 		</dict>
 		<dict>
 			<key>cell</key>
