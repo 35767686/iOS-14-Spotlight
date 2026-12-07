@@ -18,6 +18,24 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
   Bir yuvaya dokun, asagidan widget sec, "Bitti". Ayni seyler Ayarlar -> Modern1216'da da var.
 - Hava durumu Open-Meteo'dan (anahtarsiz) cekilir; sehri Ayarlar'dan yaz.
 
+## 3.4.4 degisiklikleri
+- **AOD / kilitliyken saat ince + beyaz** (Ayarlar -> "AOD / Kilitliyken Saat Ince + Beyaz", varsayilan acik):
+  ekran kilitlenince (hasBlankedScreen=1) saat Thin'e incelir ve beyaz olur; ekran uyaninca (=0) once orijinal
+  renk geri gelir, sonra ince halden ayardaki kalinliga kalinlasir. Baska bir AOD tweaki kullaniliyorsa onunla
+  calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
+- Kendi AOD ekranindaki saat/tarih artik tam beyaz.
+
+## 3.5.0 degisiklikleri
+- **AOD saat stili (LastLook vb. ile uyumlu):** kendi sahte AOD'umuz kaldirildi (baska AOD tweaklariyla cakisiyordu).
+  Artik ekran kilitlenince / kararirken saat ince + beyaz olur, uyaninca ince halden kalinlasir. Tetikleyiciler:
+  `lockstate` bildirimi, `hasBlankedScreen`, parlaklik metodlari (dusuk parlaklik + kilitli), ana tus, ekrana dokunma.
+  Console: `lockstate=`, `hasBlankedScreen=`, `AOD saat stili: ...`, `kalinlik animasyonu: ...`.
+- **Spotlight yaylanma geri geldi, bu sefer gercek yay fizigi** (CASpringAnimation): tek kucuk tasma + yumusak yerlesme,
+  top gibi salinim yok. "damping" ayari sonum oranini belirler. Varsayilan acik.
+- **Kilit ekrani ozellestirme popup:** alttan acilan, yuvarlak kose, tutamacli popup; arkasi hafif kararir, disina dokununca
+  ya da asagi surukleyince kapanir. Kilit ekrani yukarida canli gorunur.
+- **Yeni:** saate dokununca kalinlik "nefes alir" (Ayarlar'dan kapatilabilir); uyaninca widget'lar saatle birlikte belirginlesir.
+
 ## 3.4.3 degisiklikleri
 - **Kalinlik animasyonu:** ekran uyanirken animasyon, ekran daha yeni aydinlandigi icin gorunmuyordu. Simdi
   uyanmadan 0.12 sn sonra baslar, beklerken saat ince halde durur (titreme yok), sure 0.5 sn. Hedef kalinlik

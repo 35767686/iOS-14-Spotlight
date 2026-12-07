@@ -39,7 +39,8 @@ static BOOL     gListShift  = YES;
 static BOOL     gLockEdit   = YES;
 static CGFloat  gWidgetY    = 0;
 static NSString *gInlineType = @"none";
-static BOOL     gBounceRelease = NO;   // birakinca yaylanma (varsayilan KAPALI)
+static BOOL     gBounceRelease = YES;  // birakinca yumusak yaylanma
+static BOOL     gClockTapPulse = YES;  // saate dokununca kalinlik nefesi
 static BOOL     gListBottom    = YES;  // bildirimleri alta yasla (iOS 16 gibi)
 static BOOL     gHideUnlock    = NO;   // "Ana ekrana basin" yazisini gizle
 static BOOL     gBatteryInside = YES;  // iOS 16 batarya: yuzde ikonun icinde
@@ -53,6 +54,8 @@ static BOOL     gSpotRound     = YES;  // Spotlight arama cubugu hap seklinde
 static BOOL     gKeyHaptic     = YES;  // klavye titresimi
 static double   gAnimWeight    = -99;  // saat kalinlik animasyonu sirasinda gecerli kalinlik
 static BOOL     gWeightAnimating = NO;
+static BOOL     gAODClockStyle = YES;   // AOD / ekran kilitliyken saat ince + beyaz (baska AOD tweakleriyle de)
+static BOOL     gAODClockState = NO;    // su an "ekran kapali / AOD" durumunda
 
 static CFTimeInterval gLastBounce  = 0;
 static CFTimeInterval gLastGesture = 0;
@@ -128,13 +131,15 @@ static void LoadPrefs(void) {
     gLockEdit   = PrefBool(CFSTR("lockEdit"), YES);
     gWidgetY    = MIN(MAX(PrefDouble(CFSTR("widgetY"), 0), -40), 80);
     gInlineType = PrefString(CFSTR("inlineWidget"), @"none");
-    gBounceRelease = PrefBool(CFSTR("bounceRelease"), NO);
+    gBounceRelease = PrefBool(CFSTR("bounceRelease"), YES);
+    gClockTapPulse = PrefBool(CFSTR("clockTapPulse"), YES);
     gListBottom    = PrefBool(CFSTR("listBottom"), YES);
     gHideUnlock    = PrefBool(CFSTR("hideUnlockText"), NO);
     gBatteryInside = PrefBool(CFSTR("batteryInside"), YES);
-    gAODEnabled    = PrefBool(CFSTR("aodEnabled"), NO);
+    gAODEnabled    = NO;   // kendi sahte AOD'umuz kaldirildi; baska AOD tweaklariyla saat stili uyumu var (aodClockStyle)
     gAODBrightness = PrefDouble(CFSTR("aodBrightness"), 0.08);
     gAODMinutes    = PrefDouble(CFSTR("aodMinutes"), 5);
+    gAODClockStyle = PrefBool(CFSTR("aodClockStyle"), YES);
     gClockWeightAnim = PrefBool(CFSTR("clockWeightAnim"), YES);
     gDockStyle     = PrefBool(CFSTR("dockStyle"), NO);
     gCCRound       = PrefBool(CFSTR("ccRound"), YES);
@@ -218,26 +223,27 @@ static void SpringToIdentity(void) {
     if (!targets.count) return;
 
     CGFloat cur = targets.firstObject.layer.transform.m11;
-    if (cur < 0.5 || cur > 1.0) cur = MIN(MAX(cur, 0.5), 1.0);
+    cur = MIN(MAX(cur, 0.5), 1.0);
 
-    CGFloat a1 = MIN(MAX((1.0 - gScale) * (1.0 - gDamping) * 1.4, 0.015), 0.08);
-    CGFloat a2 = a1 * 0.4;
-    CGFloat scales[6] = { cur, 1.0, 1.0 - a1, 1.0, 1.0 - a2, 1.0 };
-    NSArray *keyTimes = @[@0.0, @0.28, @0.50, @0.70, @0.85, @1.0];
-    CAMediaTimingFunction *easeIn  = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn];
-    CAMediaTimingFunction *easeOut = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+    // Gercek yay fizigi (CASpringAnimation): tek, kucuk tasma ve yumusak yerlesme; top gibi salinim yok.
+    // Ayardaki "damping" 0.1..1 -> sonum orani 0.55..0.82
+    double zeta = 0.52 + 0.3 * MIN(MAX(gDamping, 0.1), 1.0);
+    double stiffness = 280.0;
+    double damping = 2.0 * zeta * sqrt(stiffness);
 
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     for (UIView *v in targets) {
-        NSMutableArray *vals = [NSMutableArray array];
-        for (int i = 0; i < 6; i++) [vals addObject:[NSValue valueWithCATransform3D:ScaleAbout(v, scales[i])]];
+        CASpringAnimation *anim = [CASpringAnimation animationWithKeyPath:@"transform"];
+        anim.mass = 1.0;
+        anim.stiffness = stiffness;
+        anim.damping = damping;
+        anim.initialVelocity = 0.0;
+        anim.fromValue = [NSValue valueWithCATransform3D:ScaleAbout(v, cur)];
+        anim.toValue = [NSValue valueWithCATransform3D:CATransform3DIdentity];
+        anim.duration = anim.settlingDuration;
         v.layer.transform = CATransform3DIdentity;     // model: normal boyut
-        CAKeyframeAnimation *anim = [CAKeyframeAnimation animationWithKeyPath:@"transform"];
-        anim.values = vals;
-        anim.keyTimes = keyTimes;
-        anim.timingFunctions = @[easeIn, easeOut, easeIn, easeOut, easeIn];
-        anim.duration = gDuration;
+        [v.layer removeAnimationForKey:kBounceKey];
         [v.layer addAnimation:anim forKey:kBounceKey];
     }
     [CATransaction commit];
@@ -360,6 +366,10 @@ static BOOL IsSpotlightVC(UIViewController *vc) {
            [n isEqualToString:@"SPUISearchViewController"];
 }
 
+static void LeaveAODClock(void);
+static void StartWeightAnimAfter(double delay);
+static void RunWeightAnim(double from, double to, double delay, double dur, BOOL pulse);
+
 static UITextField *FindTextField(UIView *v, int d) {
     if (d > 8) return nil;
     for (UIView *s in v.subviews) {
@@ -409,6 +419,20 @@ static void RoundSpotlightField(UIViewController *vc) {
     }
 }
 %end
+
+%hook UIApplication
+- (void)sendEvent:(UIEvent *)e {
+    if (gAODClockState && e.type == UIEventTypeTouches) {
+        for (UITouch *t in e.allTouches) {
+            if (t.phase == UITouchPhaseBegan) {   // AOD'dayken ekrana dokunma = uyanma
+                dispatch_async(dispatch_get_main_queue(), ^{ LeaveAODClock(); StartWeightAnimAfter(0.0); });
+                break;
+            }
+        }
+    }
+    %orig;
+}
+%end
 %end
 
 #pragma mark - Kilit ekrani renk / font
@@ -425,6 +449,7 @@ static UIColor *ColorFromHex(NSString *s) {
 }
 
 static UIColor *ClockColor(void) {
+    if (gAODClockState) return [UIColor whiteColor];   // AOD: saat her zaman beyaz
     NSString *c = gClockColor;
     if ([c isEqualToString:@"default"]) return nil;
     if ([c isEqualToString:@"custom"])  return ColorFromHex(gClockHex);
@@ -583,6 +608,9 @@ static UIFont *ClockFont(CGFloat size, UIFont *current) {
         q = MAX(0, MIN(40, q));
         w = (UIFontWeight)(lo + q / 40.0 * (hi - lo));
         key = [NSString stringWithFormat:@"a%d", q];
+    } else if (gAODClockState) {   // AOD: ince
+        w = UIFontWeightThin;
+        key = @"aod";
     } else {
         w = WeightFor(gClockWeight);
         key = [@"s" stringByAppendingString:gClockWeight ?: @""];
@@ -664,12 +692,28 @@ static void ApplyClockStyle(UIView *dateView) {
     }
 
     UIColor *color = ClockColor();
+    static const void *kOrigColorKey = &kOrigColorKey;
+    id dsub = SafeValue(dateView, @"_dateSubtitleView");
+    id dlbl = dsub ? SafeValue(dsub, @"_label") : nil;
+    id dateTarget = dlbl ?: dsub;
     if (color) {
+        if (gAODClockState) {   // AOD: sistemin orijinal rengini sakla (cikista geri verilecek)
+            for (id lab in @[timeLabel, dateTarget ?: [NSNull null]]) {
+                if (lab == (id)[NSNull null] || objc_getAssociatedObject(lab, kOrigColorKey)) continue;
+                if ([lab respondsToSelector:@selector(textColor)]) {
+                    UIColor *cur = ((UIColor *(*)(id, SEL))objc_msgSend)(lab, @selector(textColor));
+                    if ([cur isKindOfClass:[UIColor class]]) objc_setAssociatedObject(lab, kOrigColorKey, cur, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+            }
+        }
         ApplyColor(timeLabel, color);
-        if (gClockDateColor) {
-            id sub = SafeValue(dateView, @"_dateSubtitleView");
-            id lbl = sub ? SafeValue(sub, @"_label") : nil;
-            ApplyColor(lbl ?: sub, color);
+        if (gClockDateColor || gAODClockState) ApplyColor(dateTarget, color);
+    } else {
+        // AOD'dan cikis: saklanan orijinal renkleri geri ver
+        for (id lab in @[timeLabel, dateTarget ?: [NSNull null]]) {
+            if (lab == (id)[NSNull null]) continue;
+            UIColor *orig = objc_getAssociatedObject(lab, kOrigColorKey);
+            if (orig) { ApplyColor(lab, orig); objc_setAssociatedObject(lab, kOrigColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
         }
     }
     if (changed) NSLog(@"[Modern1216] saat stili uygulandi: %@ %.0f", target.fontName, target.pointSize);
@@ -956,6 +1000,7 @@ static void ApplyWidgets(UIView *dateView, UIView *tv, UIView *sub) {
 
 @interface M12Gate : NSObject <UIGestureRecognizerDelegate>
 + (instancetype)shared;
+- (void)clockTap:(UITapGestureRecognizer *)g;
 @end
 
 @implementation M12Gate
@@ -972,9 +1017,25 @@ static void ApplyWidgets(UIView *dateView, UIView *tv, UIView *sub) {
     [M12Editor presentInWindow:dv.window tint:ClockTint()];
 }
 
+// iOS 16: saate dokununca kalinlik "nefes alir"
+- (void)clockTap:(UITapGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateEnded || !gClockTapPulse || !gClockWeightAnim || gAODClockState || gWeightAnimating) return;
+    double w = WeightFor(gClockWeight);
+    RunWeightAnim(w, w, 0.0, 0.45, YES);
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+}
+
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gr shouldReceiveTouch:(UITouch *)touch {
     UIView *dv = gDateView;
     UIWindow *w = dv.window;
+    if ([gr isKindOfClass:[UITapGestureRecognizer class]]) {   // sadece saat yazisinin ustu
+        id tl2 = SafeValue(dv, @"_timeLabel");
+        if (!gClockTapPulse || !w || ![tl2 isKindOfClass:[UIView class]] || [M12Editor isShownInWindow:w]) return NO;
+        UIView *t2 = (UIView *)tl2;
+        CGRect r = [t2.superview convertRect:t2.frame toView:w];
+        return CGRectContainsPoint(CGRectInset(r, -10, -10), [touch locationInView:w]);
+    }
     if (!gLockEdit || !w || [M12Editor isShownInWindow:w]) return NO;
 
     CGRect area = CGRectNull;
@@ -1013,6 +1074,12 @@ static void InstallEditGesture(UIView *dateView) {
     lp.delegate = [M12Gate shared];
     [w addGestureRecognizer:lp];
     objc_setAssociatedObject(w, kGestKey, lp, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    UITapGestureRecognizer *tp = [[UITapGestureRecognizer alloc] initWithTarget:[M12Gate shared] action:@selector(clockTap:)];
+    tp.cancelsTouchesInView = NO;
+    tp.delaysTouchesBegan = NO;
+    tp.delaysTouchesEnded = NO;
+    tp.delegate = [M12Gate shared];
+    [w addGestureRecognizer:tp];
 }
 
 #pragma mark - Hepsini uygula
@@ -1059,6 +1126,7 @@ static void StartWeightAnim(void);
 #pragma mark - Saat kalinlik animasyonu (iOS 16 uyanis)
 
 static NSTimer *gWeightTimer;
+static BOOL gWasAODClock = NO;
 
 static void WeightFinish(void) {
     [gWeightTimer invalidate];
@@ -1069,19 +1137,12 @@ static void WeightFinish(void) {
     if (d) { ApplyClockStyle(d); [d setNeedsLayout]; }
 }
 
-// Ekran uyanirken ekran daha yeni aydinlandigi icin animasyon `delay` sn gecikmeyle baslar;
-// bekleme sirasinda saat ince halde durur (kalin -> ince titremesi olmasin).
-// Hedef kalinlik inceyse (Thin/Ultralight) saat "nefes alir": hedeften Regular'a cikip geri doner.
-static void StartWeightAnimAfter(double delay) {
-    if (!gClockWeightAnim || !gClockEnabled) return;
+// Genel kalinlik animasyonu: from -> to (pulse ise from -> Regular -> from). 60 Hz.
+static void RunWeightAnim(double from, double to, double delay, double dur, BOOL pulse) {
     UIView *d = gDateView;
     if (!d) return;
-    double to = WeightFor(gClockWeight);
-    BOOL pulse = (to <= -0.45);
-    double from = pulse ? to : (double)UIFontWeightUltraLight;
-    NSLog(@"[Modern1216] kalinlik animasyonu: %.2f -> %.2f (%@, gecikme %.2f)", from, to, pulse ? @"nefes" : @"kalinlasma", delay);
     [gWeightTimer invalidate];
-    CFTimeInterval t0 = CACurrentMediaTime() + delay, dur = 0.5;
+    CFTimeInterval t0 = CACurrentMediaTime() + delay;
     gWeightAnimating = YES;
     gAnimWeight = from;
     ApplyClockStyle(d);
@@ -1091,7 +1152,7 @@ static void StartWeightAnimAfter(double delay) {
         if (!dv || p >= 1.0) { WeightFinish(); return; }
         if (p < 0.0) p = 0.0;
         double w;
-        if (pulse) w = to + (0.0 - to) * sin(M_PI * p);
+        if (pulse) w = from + (0.0 - from) * sin(M_PI * p);
         else w = from + (to - from) * (1.0 - pow(1.0 - p, 2.5));   // hizli baslar, yumusak biter
         if (fabs(w - gAnimWeight) < 0.0005) return;
         gAnimWeight = w;
@@ -1107,7 +1168,52 @@ static void StartWeightAnimAfter(double delay) {
     });
 }
 
+// Uyanis / kilit ekrani gorunumu: ince -> ayardaki kalinlik. Ekran daha yeni aydinlandigi icin
+// `delay` sn gecikmeyle baslar; bekleme sirasinda saat ince halde durur.
+// Hedef kalinlik inceyse saat "nefes alir" (hedeften Regular'a cikip geri doner).
+static void StartWeightAnimAfter(double delay) {
+    if (!gClockWeightAnim || !gClockEnabled || !gDateView || gAODClockState) return;   // AOD sirasinda kalinlasma yok
+    static CFTimeInterval lastStart = 0;
+    CFTimeInterval nowT = CACurrentMediaTime();
+    if (nowT - lastStart < 0.8) return;   // ayni uyanis icin birden fazla tetikleyici olabilir
+    lastStart = nowT;
+    {   // widget'lar da saatle birlikte belirginlesir
+        UIView *wb = objc_getAssociatedObject(gDateView, kBarKey);
+        if (wb) {
+            wb.alpha = 0.3;
+            [UIView animateWithDuration:0.5 delay:delay options:UIViewAnimationOptionCurveEaseOut animations:^{ wb.alpha = 1.0; } completion:nil];
+        }
+    }
+    double to = WeightFor(gClockWeight);
+    BOOL pulse = (to <= -0.45);
+    double from = pulse ? to : (gWasAODClock ? (double)UIFontWeightThin : (double)UIFontWeightUltraLight);
+    gWasAODClock = NO;
+    NSLog(@"[Modern1216] kalinlik animasyonu: %.2f -> %.2f (%@, gecikme %.2f)", from, to, pulse ? @"nefes" : @"kalinlasma", delay);
+    RunWeightAnim(from, to, delay, 0.5, pulse);
+}
+
 static void StartWeightAnim(void) { StartWeightAnimAfter(0.0); }
+
+// Ekran kilitlenince / AOD'a girince: saat inceler ve beyaz olur (kilit ekrani gorunur kaldigi surece,
+// ornegin baska bir AOD tweaki kullaniliyorsa). Cikista StartWeightAnimAfter ince halden kalinlastirir.
+static void EnterAODClock(void) {
+    if (!gAODClockStyle || !gClockEnabled || gAODClockState) return;
+    gAODClockState = YES;
+    gWasAODClock = YES;
+    UIView *d = gDateView;
+    if (!d) return;
+    double from = WeightFor(gClockWeight), to = UIFontWeightThin;
+    NSLog(@"[Modern1216] AOD saat stili: ince + beyaz (%.2f -> %.2f)", from, to);
+    if (!gClockWeightAnim || from <= to + 0.02) { ApplyClockStyle(d); [d setNeedsLayout]; return; }
+    RunWeightAnim(from, to, 0.0, 0.45, NO);
+}
+
+static void LeaveAODClock(void) {
+    if (!gAODClockState) return;
+    gAODClockState = NO;   // gWasAODClock acik kalir: uyanis animasyonu ince halden baslar
+    UIView *d = gDateView;
+    if (d) { ApplyClockStyle(d); [d setNeedsLayout]; }
+}
 
 #pragma mark - Sahte AOD (deneysel)
 
@@ -1196,10 +1302,10 @@ static void AODShow(void) {
         gAODWindow.rootViewController = vc;
         gAODDate = [[UILabel alloc] init];
         gAODDate.textAlignment = NSTextAlignmentCenter;
-        gAODDate.textColor = [UIColor colorWithWhite:1 alpha:0.55];
+        gAODDate.textColor = [UIColor colorWithWhite:1 alpha:0.9];
         gAODTime = [[UILabel alloc] init];
         gAODTime.textAlignment = NSTextAlignmentCenter;
-        gAODTime.textColor = [UIColor colorWithWhite:1 alpha:0.6];
+        gAODTime.textColor = [UIColor whiteColor];
         gAODTime.adjustsFontSizeToFitWidth = YES;
         gAODTime.minimumScaleFactor = 0.5;
         [vc.view addSubview:gAODDate];
@@ -1252,16 +1358,14 @@ static void AODUnlockAttempt(void) {
 static NSMutableDictionary *gHomeOrigs;
 
 static void HomeDownHook(id self, SEL _cmd, intptr_t a, intptr_t b, intptr_t c) {
-    BOOL wasAOD = gAODEnabled && (gAODShown || CACurrentMediaTime() < gPostAODUntil);   // orijinalden ONCE bak
+    BOOL wasAODClock = gAODClockState;   // orijinalden ONCE bak
     NSValue *v = nil;
     for (Class k = object_getClass(self); k && !v; k = class_getSuperclass(k)) {
         v = gHomeOrigs[[NSString stringWithFormat:@"%s|%s", class_getName(k), sel_getName(_cmd)]];
     }
     if (v) ((void (*)(id, SEL, intptr_t, intptr_t, intptr_t))[v pointerValue])(self, _cmd, a, b, c);
-    if (wasAOD) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            AODUnlockAttempt();
-        });
+    if (wasAODClock) {
+        dispatch_async(dispatch_get_main_queue(), ^{ LeaveAODClock(); StartWeightAnimAfter(0.1); });
     }
 }
 
@@ -1293,27 +1397,41 @@ static void InitHomeHook(void) {
 // Ekran sonerken tamamen kapatmak yerine cok dusuk parlakliga cek ve sadece saati goster
 %group AODHooks
 %hook SBBacklightController
-- (void)setBacklightFactor:(float)f source:(long long)s {
-    if (gAODEnabled && !gAODBypass) {
-        if (f <= 0.001f && !gAODExpired) { AODShow(); %orig(AODFactor(), s); return; }
-        if (f > 0.3f) AODWake();
-    }
+- (void)setBacklightFactor:(float)f source:(long long)src {
     %orig;
+    BacklightObserved(f);
 }
 %end
 %end
 
 %group AODHooks2
 %hook SBBacklightController
-- (void)_animateBacklightToFactor:(float)f duration:(double)d source:(long long)s silently:(BOOL)b completion:(id)c {
-    if (gAODEnabled && !gAODBypass) {
-        if (f <= 0.001f && !gAODExpired) { AODShow(); %orig(AODFactor(), d, s, b, c); return; }
-        if (f > 0.3f) AODWake();
-    }
+- (void)_animateBacklightToFactor:(float)f duration:(double)d source:(long long)src silently:(BOOL)b completion:(id)c {
     %orig;
+    BacklightObserved(f);
 }
 %end
 %end
+
+static BOOL DeviceLocked(void) {
+    Class mc = objc_getClass("SBLockScreenManager");
+    if (!mc || ![mc respondsToSelector:@selector(sharedInstance)]) return NO;
+    id mgr = ((id (*)(id, SEL))objc_msgSend)(mc, @selector(sharedInstance));
+    if (!mgr || ![mgr respondsToSelector:@selector(isUILocked)]) return NO;
+    return ((BOOL (*)(id, SEL))objc_msgSend)(mgr, @selector(isUILocked));
+}
+
+// Parlaklik degisimi (kilitliyken dusukse = ekran kapaniyor / AOD): saat stili durumunu guncelle.
+// Baska bir AOD tweaki ekrani kisik tutsa bile bu metodlardan gecer.
+static void BacklightObserved(float f) {
+    if (!gAODClockStyle) return;
+    if (f <= 0.3f) {
+        if (!gAODClockState && DeviceLocked()) EnterAODClock();
+    } else if (gAODClockState) {
+        LeaveAODClock();
+        StartWeightAnimAfter(0.1);
+    }
+}
 
 static BOOL FirstArgIsFloat(Class c, SEL s, unsigned int argc) {
     Method m = class_getInstanceMethod(c, s);
@@ -1329,8 +1447,19 @@ static void InitAOD(void) {
         uint64_t st = 0;
         notify_get_state(t, &st);
         NSLog(@"[Modern1216] hasBlankedScreen=%llu", st);
-        if (st != 0) gSawBlank = YES;
-        else { AODWake(); StartWeightAnimAfter(0.12); }
+        if (st != 0) { gSawBlank = YES; EnterAODClock(); }
+        else { LeaveAODClock(); AODWake(); StartWeightAnimAfter(0.12); }
+    });
+    // kilit durumu: 1 = kilitlendi -> saat ince + beyaz (ekran kapanirken / AOD'da); 0 = kilit acildi
+    static int lockTok = 0;
+    static uint64_t prevLock = 0;
+    notify_register_dispatch("com.apple.springboard.lockstate", &lockTok, dispatch_get_main_queue(), ^(int t) {
+        uint64_t st = 0;
+        notify_get_state(t, &st);
+        NSLog(@"[Modern1216] lockstate=%llu", st);
+        if (st != 0 && prevLock == 0) EnterAODClock();
+        else if (st == 0) LeaveAODClock();
+        prevLock = st;
     });
     InitHomeHook();
     Class c = objc_getClass("SBBacklightController");

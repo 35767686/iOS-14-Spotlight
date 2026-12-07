@@ -748,6 +748,7 @@ static const void *kLookKey = &kLookKey;
     UIScrollView *_list;
     UISegmentedControl *_modeSeg;   // 0 = widget'lar, 1 = saat
     UILabel *_preview;
+    UIView *_dim, *_handle, *_grab;   // popup: arka karartma, tutamac, surukleme alani
     NSInteger _mode;
     NSArray<NSString *> *_listIDs;
     NSInteger _sel;        // 0 = satir ici, 1...4 = yuva
@@ -761,11 +762,28 @@ static const void *kLookKey = &kLookKey;
 
 + (void)presentInWindow:(UIWindow *)window tint:(UIColor *)tint {
     if (!window || [self isShownInWindow:window]) return;
-    M12Editor *e = [[M12Editor alloc] initWithFrame:window.bounds tint:tint];
-    e.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    e.alpha = 0;
+    CGRect wb = window.bounds;
+    CGFloat W = wb.size.width, H = wb.size.height;
+    // iOS 16 gibi: kilit ekrani yukarida gorunur kalir, ozellestirme alttan acilan popup'ta
+    CGFloat sh = MIN(MAX(H - 190.0, 360.0), 540.0);
+    CGRect target = CGRectMake(8, H - sh - 8, W - 16, sh);
+
+    UIView *dim = [[UIView alloc] initWithFrame:wb];
+    dim.backgroundColor = [UIColor colorWithWhite:0 alpha:0.0];
+    dim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [window addSubview:dim];
+
+    M12Editor *e = [[M12Editor alloc] initWithFrame:CGRectOffset(target, 0, sh + 30) tint:tint];
+    e.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
+    e->_dim = dim;
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:e action:@selector(close)];
+    [dim addGestureRecognizer:tap];
     [window addSubview:e];
-    [UIView animateWithDuration:0.25 animations:^{ e.alpha = 1; }];
+    [UIView animateWithDuration:0.45 delay:0 usingSpringWithDamping:0.88 initialSpringVelocity:0.2
+                        options:UIViewAnimationOptionCurveEaseOut animations:^{
+        e.frame = target;
+        dim.backgroundColor = [UIColor colorWithWhite:0 alpha:0.28];
+    } completion:nil];
     UIImpactFeedbackGenerator *g = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
     [g impactOccurred];
 }
@@ -776,10 +794,26 @@ static const void *kLookKey = &kLookKey;
         _sel = 1;
         _hits = [NSMutableArray array];
 
+        self.layer.cornerRadius = 30.0;
+        self.layer.masksToBounds = YES;
+        self.layer.borderWidth = 0.5;
+        self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.18].CGColor;
+
         _blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
         _blur.frame = self.bounds;
         _blur.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [self addSubview:_blur];
+
+        _grab = [[UIView alloc] init];   // ust kisimdan asagi surukleyince kapanir
+        _grab.backgroundColor = [UIColor clearColor];
+        [self addSubview:_grab];
+        UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(panSheet:)];
+        [_grab addGestureRecognizer:pan];
+
+        _handle = [[UIView alloc] init];
+        _handle.backgroundColor = [UIColor colorWithWhite:1 alpha:0.35];
+        _handle.layer.cornerRadius = 2.5;
+        [self addSubview:_handle];
 
         _head = [[UILabel alloc] init];
         _head.text = @"Kilit Ekranını Özelleştir";
@@ -1067,7 +1101,9 @@ static const void *kChipValK = &kChipValK;
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat W = self.bounds.size.width, H = self.bounds.size.height;
-    CGFloat top = MAX(self.safeAreaInsets.top, 20) + 8;
+    CGFloat top = 20;
+    _handle.frame = CGRectMake((W - 40) / 2, 8, 40, 5);
+    _grab.frame = CGRectMake(0, 0, W, 54);
     _head.frame = CGRectMake(60, top, W - 120, 28);
     _done.frame = CGRectMake(W - 80, top - 2, 70, 32);
     _hint.frame = CGRectMake(24, top + 32, W - 48, 36);
@@ -1092,7 +1128,7 @@ static const void *kChipValK = &kChipValK;
     }
     _seg.frame = CGRectMake(20, by + bs.height + 20, W - 40, 32);
     CGFloat ly = CGRectGetMaxY(_seg.frame) + 18;
-    CGFloat bottomPad = MAX(self.safeAreaInsets.bottom, 12) + 8;
+    CGFloat bottomPad = 20;
     _list.frame = CGRectMake(20, ly, W - 40, MAX(H - ly - bottomPad, 80));
 
     if (_mode == 1) {   // saat modu: onizleme + secenek listesi
@@ -1145,9 +1181,33 @@ static const void *kChipValK = &kChipValK;
 }
 
 - (void)close {
-    [UIView animateWithDuration:0.2 animations:^{ self.alpha = 0; } completion:^(BOOL f) {
+    if (!self.superview) return;
+    UIView *dim = _dim;
+    [UIView animateWithDuration:0.26 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
+        self.transform = CGAffineTransformMakeTranslation(0, self.bounds.size.height + 40);
+        dim.alpha = 0;
+    } completion:^(BOOL f) {
+        [dim removeFromSuperview];
         [self removeFromSuperview];
     }];
+}
+
+- (void)panSheet:(UIPanGestureRecognizer *)g {
+    CGFloat dy = MAX([g translationInView:self.superview].y, 0);
+    if (g.state == UIGestureRecognizerStateChanged) {
+        self.transform = CGAffineTransformMakeTranslation(0, dy);
+        _dim.alpha = MAX(1.0 - dy / 400.0, 0.2);
+    } else if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) {
+        CGFloat vy = [g velocityInView:self.superview].y;
+        if (dy > 90 || vy > 900) {
+            [self close];
+        } else {
+            [UIView animateWithDuration:0.35 delay:0 usingSpringWithDamping:0.85 initialSpringVelocity:0.2 options:0 animations:^{
+                self.transform = CGAffineTransformIdentity;
+                self->_dim.alpha = 1.0;
+            } completion:nil];
+        }
+    }
 }
 
 @end

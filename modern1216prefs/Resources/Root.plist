@@ -30,13 +30,13 @@
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
-			<false/>
+			<true/>
 			<key>defaults</key>
 			<string>com.4nn0y3dd.modern1216</string>
 			<key>key</key>
 			<string>bounceRelease</string>
 			<key>label</key>
-			<string>Bırakınca Yaylanma</string>
+			<string>Bırakınca Yumuşak Yaylanma</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -882,63 +882,9 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Sahte AOD: ekran kapanırken tamamen kararmak yerine çok düşük parlaklıkta sadece saat gösterilir. Süre sliderı: AOD kaç dakika sonra ekranı tamamen kapatsın (0 = kapatma). Deneysel, pili çok harcar; Respring gerekir. Klavye titreşimi için Ayarlar &gt; Sesler &gt; Klavye Tıklamaları açık olmalı.</string>
+			<string>AOD saat stili: ekran kilitlenince / kararırken saat inceleşir ve beyaz olur, uyanınca kalınlaşır (LastLook gibi başka AOD tweaklarıyla da çalışır). Klavye titreşimi için Ayarlar &gt; Sesler &gt; Klavye Tıklamaları açık olmalı.</string>
 			<key>label</key>
 			<string>iOS 16 Ekstralar</string>
-		</dict>
-		<dict>
-			<key>PostNotification</key>
-			<string>com.4nn0y3dd.modern1216/prefschanged</string>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.4nn0y3dd.modern1216</string>
-			<key>key</key>
-			<string>aodEnabled</string>
-			<key>label</key>
-			<string>Sahte AOD (deneysel)</string>
-		</dict>
-		<dict>
-			<key>PostNotification</key>
-			<string>com.4nn0y3dd.modern1216/prefschanged</string>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>default</key>
-			<real>0.08</real>
-			<key>defaults</key>
-			<string>com.4nn0y3dd.modern1216</string>
-			<key>isContinuous</key>
-			<false/>
-			<key>key</key>
-			<string>aodBrightness</string>
-			<key>max</key>
-			<real>0.4</real>
-			<key>min</key>
-			<real>0.02</real>
-			<key>showValue</key>
-			<true/>
-		</dict>
-		<dict>
-			<key>PostNotification</key>
-			<string>com.4nn0y3dd.modern1216/prefschanged</string>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>default</key>
-			<integer>5</integer>
-			<key>defaults</key>
-			<string>com.4nn0y3dd.modern1216</string>
-			<key>isContinuous</key>
-			<false/>
-			<key>key</key>
-			<string>aodMinutes</string>
-			<key>max</key>
-			<integer>30</integer>
-			<key>min</key>
-			<integer>0</integer>
-			<key>showValue</key>
-			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -953,6 +899,34 @@
 			<string>clockWeightAnim</string>
 			<key>label</key>
 			<string>Saat Kalınlık Animasyonu (uyanınca)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>clockTapPulse</string>
+			<key>label</key>
+			<string>Saate Dokununca Kalınlık Nefesi</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>aodClockStyle</string>
+			<key>label</key>
+			<string>AOD / Kilitliyken Saat İnce + Beyaz</string>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
