@@ -1395,6 +1395,8 @@ static void InitHomeHook(void) {
 }
 
 // Ekran sonerken tamamen kapatmak yerine cok dusuk parlakliga cek ve sadece saati goster
+static void BacklightObserved(float f);
+
 %group AODHooks
 %hook SBBacklightController
 - (void)setBacklightFactor:(float)f source:(long long)src {
