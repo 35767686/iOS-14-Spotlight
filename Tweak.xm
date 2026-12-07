@@ -629,8 +629,16 @@ static id SafeValue(id obj, NSString *key) {
 
 static const void *kBaseSizeKey = &kBaseSizeKey;
 
+static void TintDeep(UIView *v, UIColor *c, int depth) {
+    if (depth > 3) return;
+    v.tintColor = c;
+    if ([v isKindOfClass:[UILabel class]]) ((UILabel *)v).textColor = c;
+    for (UIView *s in v.subviews) TintDeep(s, c, depth + 1);
+}
+
 static void ApplyColor(id label, UIColor *color) {
     if (!label || !color) return;
+    BOOL did = NO;
     if ([label respondsToSelector:@selector(setTextColor:)]) {
         UIColor *cur = nil;
         if ([label respondsToSelector:@selector(textColor)]) {
@@ -639,6 +647,16 @@ static void ApplyColor(id label, UIColor *color) {
         if (![cur isKindOfClass:[UIColor class]] || !CGColorEqualToColor(cur.CGColor, color.CGColor)) {
             ((void (*)(id, SEL, UIColor *))objc_msgSend)(label, @selector(setTextColor:), color);
         }
+        did = YES;
+    } else {
+        static BOOL logged;
+        if (!logged) { logged = YES; NSLog(@"[Modern1216] %@ setTextColor: desteklemiyor; tintColor ile deneniyor", NSStringFromClass([label class])); }
+    }
+    // Legibility etiketleri metni sablon gorsel olarak cizebilir: tintColor da ayni renge cekilir
+    if ([label isKindOfClass:[UIView class]]) {
+        UIView *v = (UIView *)label;
+        BOOL needs = !did || ![v.tintColor isEqual:color];
+        if (needs) TintDeep(v, color, 0);
     }
 }
 
@@ -1196,10 +1214,31 @@ static void StartWeightAnim(void) { StartWeightAnimAfter(0.0); }
 
 // Ekran kilitlenince / AOD'a girince: saat inceler ve beyaz olur (kilit ekrani gorunur kaldigi surece,
 // ornegin baska bir AOD tweaki kullaniliyorsa). Cikista StartWeightAnimAfter ince halden kalinlastirir.
+static NSTimer *gAODColorTimer;
+
+// Ekran kararirken sistem saat rengini (legibility) kendi basina sifirlayabiliyor; AOD suresince
+// stili sik aralikla yeniden uygula (renk zaten ayniysa hicbir sey yapmaz).
+static void StartAODColorTimer(void) {
+    if (gAODColorTimer) return;
+    gAODColorTimer = [NSTimer timerWithTimeInterval:0.2 repeats:YES block:^(NSTimer *t) {
+        UIView *d = gDateView;
+        if (!gAODClockState || !d) {
+            [t invalidate];
+            if (gAODColorTimer == t) gAODColorTimer = nil;
+            return;
+        }
+        if (gWeightAnimating) return;   // animasyon zaten her karede uyguluyor
+        ApplyClockStyle(d);
+        [d setNeedsLayout];             // widget / tarih satiri rengi de guncellensin
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:gAODColorTimer forMode:NSRunLoopCommonModes];
+}
+
 static void EnterAODClock(void) {
     if (!gAODClockStyle || !gClockEnabled || gAODClockState) return;
     gAODClockState = YES;
     gWasAODClock = YES;
+    StartAODColorTimer();
     UIView *d = gDateView;
     if (!d) return;
     double from = WeightFor(gClockWeight), to = UIFontWeightThin;

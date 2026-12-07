@@ -25,6 +25,11 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
   calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
 - Kendi AOD ekranindaki saat/tarih artik tam beyaz.
 
+## 3.5.2 degisiklikleri
+- **Kilitliyken saat rengi beyaz:** sistem ekran kararirken saat rengini kendi sifirlayabiliyordu; AOD suresince
+  stil 0.2 sn'de bir yeniden uygulanir. Renk ayrica `tintColor` ile de cekilir (etiket metni sablon gorsel cizerse).
+  Console'da `... setTextColor: desteklemiyor` satiri gorunurse etiket sinifi farklidir, o satiri gonder.
+
 ## 3.5.0 degisiklikleri
 - **AOD saat stili (LastLook vb. ile uyumlu):** kendi sahte AOD'umuz kaldirildi (baska AOD tweaklariyla cakisiyordu).
   Artik ekran kilitlenince / kararirken saat ince + beyaz olur, uyaninca ince halden kalinlasir. Tetikleyiciler:
