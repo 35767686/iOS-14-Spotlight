@@ -985,6 +985,20 @@
 			<string>Klavye Titreşimi</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1216/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1216</string>
+			<key>key</key>
+			<string>appLibrary</string>
+			<key>label</key>
+			<string>Uygulama Kitaplığı (sağ kenardan kaydır, Respring)</string>
+		</dict>
+		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>

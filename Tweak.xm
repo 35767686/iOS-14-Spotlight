@@ -14,6 +14,7 @@
 #import <float.h>
 #import <strings.h>
 #import "M12Widgets.h"
+#import "M12Library.h"
 
 static NSString *const kPrefsDomain = @"com.4nn0y3dd.modern1216";
 static CFStringRef const kPrefsNotif = CFSTR("com.4nn0y3dd.modern1216/prefschanged");
@@ -366,6 +367,21 @@ static BOOL IsSpotlightVC(UIViewController *vc) {
            [n isEqualToString:@"SPUISearchViewController"];
 }
 
+// Spotlight'taki tum transform / animasyon kalintilarini sil
+static void ResetSpotlightTransforms(void) {
+    UIView *root = gSearchVC.view;
+    if (!root) return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    root.layer.transform = CATransform3DIdentity;
+    [root.layer removeAnimationForKey:kBounceKey];
+    for (UIView *v in root.subviews) {
+        v.layer.transform = CATransform3DIdentity;
+        [v.layer removeAnimationForKey:kBounceKey];
+    }
+    [CATransaction commit];
+}
+
 static void LeaveAODClock(void);
 static void StartWeightAnimAfter(double delay);
 static void RunWeightAnim(double from, double to, double delay, double dur, BOOL pulse);
@@ -406,13 +422,19 @@ static void RoundSpotlightField(UIViewController *vc) {
     if ([NSStringFromClass([self class]) isEqualToString:@"SBSearchViewController"] ||
         [NSStringFromClass([self class]) isEqualToString:@"SBHomeScreenSpotlightViewController"]) {
         gSearchVC = self;
+        ResetSpotlightTransforms();
     }
+}
+- (void)viewDidDisappear:(BOOL)animated {
+    %orig;
+    if (IsSpotlightVC(self)) ResetSpotlightTransforms();   // her kapanista temiz basla: birikme yok
 }
 // Yedek: kaydirma hook'u calismazsa Spotlight acilinca bounce yap
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     if (IsSpotlightVC(self)) {
         if (!gBounceRelease) return;   // yaylanma kapali
+        if (gGestureHooked) return;    // kaydirma hook'u calisiyor: yedek bounce gereksiz (Spotlight'in asagi kaymasina yol aciyordu)
         if (CACurrentMediaTime() - gLastGesture < 2.0) return;
         NSLog(@"[Modern1216] fallback viewDidAppear: %@", NSStringFromClass([self class]));
         BounceFromSmall();
@@ -711,27 +733,34 @@ static void ApplyClockStyle(UIView *dateView) {
 
     UIColor *color = ClockColor();
     static const void *kOrigColorKey = &kOrigColorKey;
+    static const void *kNormalColorKey = &kNormalColorKey;   // AOD disindaki son gercek renk
     id dsub = SafeValue(dateView, @"_dateSubtitleView");
     id dlbl = dsub ? SafeValue(dsub, @"_label") : nil;
     id dateTarget = dlbl ?: dsub;
     if (color) {
-        if (gAODClockState) {   // AOD: sistemin orijinal rengini sakla (cikista geri verilecek)
+        if (gAODClockState) {   // AOD: AOD oncesindeki gercek rengi sakla (cikista geri verilecek)
             for (id lab in @[timeLabel, dateTarget ?: [NSNull null]]) {
                 if (lab == (id)[NSNull null] || objc_getAssociatedObject(lab, kOrigColorKey)) continue;
-                if ([lab respondsToSelector:@selector(textColor)]) {
+                UIColor *normal = objc_getAssociatedObject(lab, kNormalColorKey);
+                if (!normal && [lab respondsToSelector:@selector(textColor)]) {
                     UIColor *cur = ((UIColor *(*)(id, SEL))objc_msgSend)(lab, @selector(textColor));
-                    if ([cur isKindOfClass:[UIColor class]]) objc_setAssociatedObject(lab, kOrigColorKey, cur, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    if ([cur isKindOfClass:[UIColor class]]) normal = cur;
                 }
+                if (normal) objc_setAssociatedObject(lab, kOrigColorKey, normal, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
         }
         ApplyColor(timeLabel, color);
         if (gClockDateColor || gAODClockState) ApplyColor(dateTarget, color);
     } else {
-        // AOD'dan cikis: saklanan orijinal renkleri geri ver
+        // AOD'dan cikis: saklanan orijinal renkleri geri ver; normalde ise son gercek rengi hatirla
         for (id lab in @[timeLabel, dateTarget ?: [NSNull null]]) {
             if (lab == (id)[NSNull null]) continue;
             UIColor *orig = objc_getAssociatedObject(lab, kOrigColorKey);
             if (orig) { ApplyColor(lab, orig); objc_setAssociatedObject(lab, kOrigColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+            else if (!gAODClockState && [lab respondsToSelector:@selector(textColor)]) {
+                UIColor *cur2 = ((UIColor *(*)(id, SEL))objc_msgSend)(lab, @selector(textColor));
+                if ([cur2 isKindOfClass:[UIColor class]]) objc_setAssociatedObject(lab, kNormalColorKey, cur2, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
         }
     }
     if (changed) NSLog(@"[Modern1216] saat stili uygulandi: %@ %.0f", target.fontName, target.pointSize);
@@ -1406,6 +1435,7 @@ static void HomeDownHook(id self, SEL _cmd, intptr_t a, intptr_t b, intptr_t c) 
     if (wasAODClock) {
         dispatch_async(dispatch_get_main_queue(), ^{ LeaveAODClock(); StartWeightAnimAfter(0.1); });
     }
+    if ([M12Library isOpen]) dispatch_async(dispatch_get_main_queue(), ^{ [M12Library closeIfOpen]; });   // ana tus kitapligi kapatir
 }
 
 static void InitHomeHook(void) {
@@ -1724,6 +1754,7 @@ static void InitBattery(BOOL isSB) {
     };
     M12TintProvider = ^UIColor *(void) { return ClockTint(); };
     M12WidgetsStartServices();
+    M12LibraryStart();   // iOS 14 Uygulama Kitapligi
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                                     NULL, PrefsChanged, kPrefsNotif, NULL,
                                     CFNotificationSuspensionBehaviorCoalesce);

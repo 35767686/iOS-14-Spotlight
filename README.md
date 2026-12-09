@@ -25,6 +25,17 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
   calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
 - Kendi AOD ekranindaki saat/tarih artik tam beyaz.
 
+## 3.6.0 degisiklikleri
+- **Uygulama Kitapligi (iOS 14):** son ana ekran sayfasindayken ekranin SAG KENARINDAN sola kaydir. Uygulamalar
+  kategorilere ayrilir (Sosyal, Yardimci Araclar, Uretkenlik, Eglence, Seyahat, Alisveris, Saglik, Bilgi, Oyunlar, Diger);
+  her kart 3 buyuk ikon + 4'luk mini kume; karta / kumeye dokunca kategori acilir, ustte arama (alfabetik liste).
+  Kapatmak: "Ana Ekran" dugmesi, saga kaydirma ya da ana tus. Ayarlar -> "Uygulama Kitapligi" (Respring).
+  Console: `Uygulama Kitapligi hareketi kuruldu`. Ana ekran penceresi bulunamazsa `ana ekran penceresi bulunamadi` yazar.
+- **Kilitlenince beyaz kalma hatasi:** AOD'dan cikinca saat artik AOD oncesindeki GERCEK rengine doner
+  (eskiden AOD sirasinda yakalanan beyaz renk geri veriliyordu).
+- **Spotlight asagi kayma:** yedek bounce (viewDidAppear) artik sadece kaydirma hook'u yoksa calisir; Spotlight acilip
+  kapaninca tum transform / animasyon kalintilari sifirlanir.
+
 ## 3.5.2 degisiklikleri
 - **Kilitliyken saat rengi beyaz:** sistem ekran kararirken saat rengini kendi sifirlayabiliyordu; AOD suresince
   stil 0.2 sn'de bir yeniden uygulanir. Renk ayrica `tintColor` ile de cekilir (etiket metni sablon gorsel cizerse).
