@@ -25,6 +25,15 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
   calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
 - Kendi AOD ekranindaki saat/tarih artik tam beyaz.
 
+## 3.6.1 degisiklikleri
+- **Safe Mode duzeltmesi (en olasi neden):** Uygulama Kitapligi, SpringBoard daha acilirken `SBIconController`'a
+  dokunuyordu (erken olusturma / view yukleme -> cokme). Artik 15 sn bekler, yalnizca controller ve view'i zaten
+  varsa kullanir.
+- **Cokme kesici:** SpringBoard acilisi 45 sn icinde tamamlanmazsa (cokme), bir sonraki acilista riskli ozellikler
+  (Uygulama Kitapligi, Kontrol Merkezi, Dock, Spotlight cubugu, klavye titresimi, AOD saat stili, saat dokunma,
+  iOS 16 batarya) Ayarlar'da otomatik KAPATILIR. Console: `onceki acilis tamamlanmadi`.
+- Cokme devam ederse log: `/var/mobile/Library/Logs/CrashReporter/` icindeki `SpringBoard-...ips` dosyasini gonder.
+
 ## 3.6.0 degisiklikleri
 - **Uygulama Kitapligi (iOS 14):** son ana ekran sayfasindayken ekranin SAG KENARINDAN sola kaydir. Uygulamalar
   kategorilere ayrilir (Sosyal, Yardimci Araclar, Uretkenlik, Eglence, Seyahat, Alisveris, Saglik, Bilgi, Oyunlar, Diger);

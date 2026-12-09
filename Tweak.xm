@@ -1739,9 +1739,30 @@ static void InitBattery(BOOL isSB) {
 
 #pragma mark - Baslangic
 
+// Cokme kesici: SpringBoard acilisinda (45 sn icinde) cokerse bir sonraki acilista riskli ozellikleri kapat
+static void BootGuard(void) {
+    NSString *path = @"/var/mobile/Library/Preferences/com.4nn0y3dd.modern1216.boot.plist";
+    NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:path];
+    int n = [d[@"n"] intValue] + 1;
+    [@{@"n": @(n)} writeToFile:path atomically:YES];
+    if (n >= 2) {
+        NSLog(@"[Modern1216] onceki acilis tamamlanmadi (cokme?): riskli ozellikler kapatiliyor");
+        CFStringRef dom = CFSTR("com.4nn0y3dd.modern1216");
+        for (NSString *k in @[@"appLibrary", @"ccRound", @"dockStyle", @"spotlightRound", @"keyboardHaptic",
+                              @"hideUnlockText", @"aodClockStyle", @"clockTapPulse", @"batteryInside"]) {
+            CFPreferencesSetAppValue((__bridge CFStringRef)k, kCFBooleanFalse, dom);
+        }
+        CFPreferencesAppSynchronize(dom);
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(45.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [@{@"n": @0} writeToFile:path atomically:YES];
+    });
+}
+
 %ctor {
-    LoadPrefs();
     BOOL isSB = [[[NSBundle mainBundle] bundleIdentifier] isEqualToString:@"com.apple.springboard"];
+    if (isSB) BootGuard();
+    LoadPrefs();
     InitBattery(isSB);
     InitKeyboardHaptic();   // klavye uygulamanin icinde calisir
     if (!isSB) return;   // uygulamalarda yalnizca batarya ikonu + klavye

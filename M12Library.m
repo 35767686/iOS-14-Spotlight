@@ -630,9 +630,12 @@ static UIScrollView *M12FindIconScroll(UIView *root, int depth) {
 @end
 
 static void M12LibTryInstall(int tries) {
+    // SBIconController henuz olusmadiysa sharedInstance onu erken yaratip SpringBoard'u cokertebilir:
+    // acilistan sonra (M12LibraryStart 15 sn bekler) ve yalnizca zaten varsa kullan
     Class icC = NSClassFromString(@"SBIconController");
     id ic = (icC && [icC respondsToSelector:@selector(sharedInstance)]) ? ((id (*)(id, SEL))objc_msgSend)(icC, @selector(sharedInstance)) : nil;
-    UIView *v = (ic && [ic respondsToSelector:@selector(view)]) ? ((id (*)(id, SEL))objc_msgSend)(ic, @selector(view)) : nil;
+    BOOL loaded = ic && [ic respondsToSelector:@selector(isViewLoaded)] && ((BOOL (*)(id, SEL))objc_msgSend)(ic, @selector(isViewLoaded));
+    UIView *v = loaded ? ((id (*)(id, SEL))objc_msgSend)(ic, @selector(view)) : nil;   // view'i ERKEN yuklemeyi tetikleme
     UIWindow *w = v.window;
     if (!w) {
         if (tries < 60) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ M12LibTryInstall(tries + 1); });
@@ -657,5 +660,5 @@ void M12LibraryStart(void) {
         CFRelease(v);
     }
     if (!on) return;
-    dispatch_async(dispatch_get_main_queue(), ^{ M12LibTryInstall(0); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ M12LibTryInstall(0); });
 }
