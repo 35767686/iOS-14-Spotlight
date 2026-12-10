@@ -455,7 +455,7 @@ static void M12Launch(NSString *bid) {
     NSTextAttachment *att = [[NSTextAttachment alloc] init];
     att.image = M12MagnifierImage(16, [UIColor colorWithWhite:1 alpha:0.6]);
     att.bounds = CGRectMake(0, -2.5, 15, 15);
-    NSMutableAttributedString *ph = [[NSMutableAttributedString alloc] initWithAttachment:att];
+    NSMutableAttributedString *ph = [[NSMutableAttributedString alloc] initWithAttributedString:[NSAttributedString attributedStringWithAttachment:att]];
     [ph appendAttributedString:[[NSAttributedString alloc] initWithString:@"  Uygulama Kitaplığı"
                                 attributes:@{NSForegroundColorAttributeName: [UIColor colorWithWhite:1 alpha:0.6],
                                              NSFontAttributeName: [UIFont systemFontOfSize:17]}]];
