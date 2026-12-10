@@ -25,6 +25,23 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
   calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
 - Kendi AOD ekranindaki saat/tarih artik tam beyaz.
 
+## 3.7.0 degisiklikleri (Uygulama Kitapligi gercekci gorunum)
+- **Arka plan:** duvar kagidi gorseli yerine canli bulaniklik; kitaplik acikken ana ekran ikonlari, dock ve sayfa noktalari
+  gizlenir (kapaninca geri gelir), boylece arkada sadece bulanik duvar kagidi gorunur (duz siyah arka plan sorunu cozuldu).
+- **Etkilesimli acilis:** sag kenardan sola surukleyince kitaplik parmagi takip eder, ana ekran solar; yeterince
+  surukleyince ya da hizli firlatinca acilir, yoksa geri doner.
+- **Sayfa noktalari:** sahte "Ana Ekran" dugmesi kaldirildi; iOS 14'teki gibi alttaki noktalar (son nokta = kitaplik).
+  Geri donmek icin saga kaydir ya da ana tus.
+- **Asagi cekince A-Z liste:** kitapligi asagi cekip birakinca arama + alfabetik liste acilir.
+- **Etiketler:** kategori adlari kartin altinda soldan hizali; Turkce iOS 14 adlari ("Yardimci Programlar", "Yaraticilik" eklendi).
+
+## 3.6.2 degisiklikleri
+- **Uygulama Kitapligi iOS 14 gorunumune yaklasti:** ana ekran duvar kagidi (bulunabilirse) guclu bulaniklikla arka plan
+  olur, alttaki ikonlar tamamen gizlenir; ust sirada "Oneriler" ve "Son Eklenenler" kartlari (4 buyuk ikon);
+  kartlar yari saydam buzlu plaka + opak ikonlar; arama cubugu ortalanmis vektor buyutecli yer tutucu;
+  arama listesi A-Z bolumlu ve sag kenarda harf dizini; "Ana Ekran" dugmesi daha silik.
+  Duvar kagidi bulunamazsa koyu duz arka plan kullanilir (Console'da ek bir satir yok).
+
 ## 3.6.1 degisiklikleri
 - **Safe Mode duzeltmesi (en olasi neden):** Uygulama Kitapligi, SpringBoard daha acilirken `SBIconController`'a
   dokunuyordu (erken olusturma / view yukleme -> cokme). Artik 15 sn bekler, yalnizca controller ve view'i zaten
