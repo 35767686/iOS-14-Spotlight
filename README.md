@@ -25,6 +25,19 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
   calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
 - Kendi AOD ekranindaki saat/tarih artik tam beyaz.
 
+## 3.8.0 degisiklikleri
+- **Kitaplik arka plani:** siyah/beyaz tint kaldirildi; renk kaymasiz canli bulaniklik (iOS 14 gibi). Ozel bulaniklik
+  sinifi (`_UICustomBlurEffect`) yoksa duz "Regular" bulaniklik kullanilir.
+- **Arama cubugu:** ortada buyutec + "Uygulama Kitapligi" yazisi; dokununca solda buyutec + yazi, liste yumusakca acilir.
+- **Animasyonlar:** ikona basinca kuculur/soluklasir; uygulama acilirken ikon tikladigin yerden buyuyerek ekrani kaplar
+  ve kitaplik solar; kategori karti tikladigin kartin icinden buyuyerek acilir, ikonlar sirayla belirir; arama/liste gecisi
+  yumusak; liste satirlari basinca soluklasir.
+- **Acma hareketi:** artik son sayfada ekranin HERHANGI bir yerinden sola kaydirmak yeterli (kenardan baslamak sart degil).
+  Ikon duzenleme modunda ya da acik klasorde karismaz.
+- **iOS 16 batarya (ana tuslu cihazlar):** eski durum cubugunda ikon resim olarak cizildigi icin batarya resmini kendimiz
+  ciziyoruz: yuzde rakami ikonun icinden "oyulmus", sarj olurken yesil, dusuk guc modunda sari, %20 alti kirmizi.
+  Sistemin yanindaki "%87" yazisi otomatik gizlenir. Console: `eski durum cubugu batarya hook'u kuruldu`.
+
 ## 3.7.0 degisiklikleri (Uygulama Kitapligi gercekci gorunum)
 - **Arka plan:** duvar kagidi gorseli yerine canli bulaniklik; kitaplik acikken ana ekran ikonlari, dock ve sayfa noktalari
   gizlenir (kapaninca geri gelir), boylece arkada sadece bulanik duvar kagidi gorunur (duz siyah arka plan sorunu cozuldu).
