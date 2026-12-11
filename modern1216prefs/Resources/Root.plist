@@ -996,7 +996,7 @@
 			<key>key</key>
 			<string>appLibrary</string>
 			<key>label</key>
-			<string>Uygulama Kitaplığı (son sayfada sola kaydır, Respring)</string>
+			<string>Uygulama Kitaplığı (sağ kenardan kaydır, Respring)</string>
 		</dict>
 		<dict>
 			<key>cell</key>

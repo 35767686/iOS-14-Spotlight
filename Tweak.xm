@@ -1717,107 +1717,6 @@ static void RefreshBatteryViews(void) {
 %end
 %end
 
-#pragma mark - iOS 16 batarya (eski durum cubugu: UIStatusBarBatteryItemView)
-
-// Ana tuslu cihazlarda (iPhone 8 ve oncesi) durum cubugu eski tur: ikon bir RESIM olarak cizilir,
-// icine view eklemek ise yaramaz. Bu yuzden batarya resmini kendimiz cizip sistemin resmi yerine veriyoruz.
-static NSCache *gBattImgCache;
-
-static UIColor *M12ImageTint(UIImage *img) {
-    CGImageRef cg = img.CGImage;
-    if (!cg) return [UIColor whiteColor];
-    unsigned char px[4] = {0, 0, 0, 0};
-    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-    CGContextRef c = CGBitmapContextCreate(px, 1, 1, 8, 4, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-    CGColorSpaceRelease(cs);
-    if (!c) return [UIColor whiteColor];
-    CGContextSetInterpolationQuality(c, kCGInterpolationMedium);
-    CGContextDrawImage(c, CGRectMake(0, 0, 1, 1), cg);
-    CGContextRelease(c);
-    CGFloat a = px[3] / 255.0;
-    if (a < 0.02) return [UIColor whiteColor];
-    return [UIColor colorWithRed:MIN(px[0] / 255.0 / a, 1) green:MIN(px[1] / 255.0 / a, 1) blue:MIN(px[2] / 255.0 / a, 1) alpha:1];
-}
-
-static UIImage *M12BatteryImage(UIImage *orig) {
-    UIDevice *dev = [UIDevice currentDevice];
-    dev.batteryMonitoringEnabled = YES;
-    if (dev.batteryLevel < 0) return nil;
-    int pct = (int)lround(dev.batteryLevel * 100.0);
-    BOOL charging = dev.batteryState == UIDeviceBatteryStateCharging || dev.batteryState == UIDeviceBatteryStateFull;
-    BOOL lpm = [[NSProcessInfo processInfo] isLowPowerModeEnabled];
-    CGSize sz = orig.size;
-    if (sz.width < 12 || sz.height < 6 || sz.width > 60) return nil;
-
-    BOOL dark = Luma(M12ImageTint(orig)) < 0.4;   // koyu durum cubugu yazisi mi (acik arka plan)
-    NSString *key = [NSString stringWithFormat:@"%d-%d-%d-%d-%.0fx%.0f@%.0f", pct, charging, lpm, dark, sz.width, sz.height, orig.scale];
-    if (!gBattImgCache) gBattImgCache = [[NSCache alloc] init];
-    UIImage *hit = [gBattImgCache objectForKey:key];
-    if (hit) return hit;
-
-    UIColor *base = dark ? [UIColor blackColor] : [UIColor whiteColor];
-    UIColor *fillC = base;
-    if (charging)            fillC = [UIColor colorWithRed:0.30 green:0.85 blue:0.39 alpha:1];
-    else if (lpm)            fillC = [UIColor colorWithRed:1.00 green:0.80 blue:0.00 alpha:1];
-    else if (pct <= 20)      fillC = [UIColor colorWithRed:1.00 green:0.23 blue:0.19 alpha:1];
-
-    CGFloat W = sz.width, H = sz.height, nub = 1.6;
-    CGRect body = CGRectMake(0, 0, W - nub - 0.5, H);
-    UIGraphicsBeginImageContextWithOptions(sz, NO, orig.scale);
-    CGContextRef x = UIGraphicsGetCurrentContext();
-
-    UIBezierPath *bp = [UIBezierPath bezierPathWithRoundedRect:body cornerRadius:H * 0.30];
-    [[base colorWithAlphaComponent:0.38] setFill];     // bos kisim: yari saydam plaka
-    [bp fill];
-
-    CGContextSaveGState(x);
-    [bp addClip];
-    CGFloat fw = MAX(body.size.width * (pct / 100.0), 2.0);
-    [fillC setFill];
-    UIRectFill(CGRectMake(0, 0, fw, H));                // dolu kisim
-    CGContextRestoreGState(x);
-
-    UIBezierPath *np = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(W - nub, H * 0.5 - H * 0.17, nub, H * 0.34) cornerRadius:nub * 0.5];
-    [[base colorWithAlphaComponent:0.45] setFill];
-    [np fill];
-
-    // iOS 16 gibi: rakam ikonun icinden "oyulmus" (saydam) gorunur
-    NSString *txt = [NSString stringWithFormat:@"%d", pct];
-    UIFont *font = [UIFont systemFontOfSize:H * 0.68 weight:UIFontWeightBold];
-    NSDictionary *at = @{NSFontAttributeName: font, NSForegroundColorAttributeName: [UIColor blackColor]};
-    CGSize ts = [txt sizeWithAttributes:at];
-    CGContextSetBlendMode(x, kCGBlendModeDestinationOut);
-    [txt drawAtPoint:CGPointMake((body.size.width - ts.width) / 2.0, (H - ts.height) / 2.0) withAttributes:at];
-
-    UIImage *out = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    if (!out) return nil;
-    out = [out imageWithRenderingMode:orig.renderingMode];
-    [gBattImgCache setObject:out forKey:key];
-    return out;
-}
-
-%group LegacyBatteryHooks
-%hook UIStatusBarBatteryItemView
-- (id)contentsImage {
-    id o = %orig;
-    if (!gBatteryInside || ![o isKindOfClass:[UIImage class]]) return o;
-    UIImage *n = M12BatteryImage((UIImage *)o);
-    return n ?: o;
-}
-%end
-%end
-
-// Yuzde ikonun icinde gorundugunden sistemin yanindaki "%87" yazisini gizle
-%group LegacyPercentHooks
-%hook UIStatusBarBatteryPercentItemView
-- (id)contentsImage {
-    if (gBatteryInside) return nil;
-    return %orig;
-}
-%end
-%end
-
 static void InitBattery(BOOL isSB) {
     [UIDevice currentDevice].batteryMonitoringEnabled = YES;
     if (!isSB) {   // uygulamalarda ayar degisince haber almak icin
@@ -1831,13 +1730,6 @@ static void InitBattery(BOOL isSB) {
     [[NSNotificationCenter defaultCenter] addObserverForName:UIDeviceBatteryStateDidChangeNotification
                                                       object:nil queue:[NSOperationQueue mainQueue]
                                                   usingBlock:^(NSNotification *n) { RefreshBatteryViews(); }];
-    if (objc_getClass("UIStatusBarBatteryItemView")) {
-        %init(LegacyBatteryHooks);
-        if (isSB) NSLog(@"[Modern1216] eski durum cubugu batarya hook'u kuruldu");
-    }
-    if (objc_getClass("UIStatusBarBatteryPercentItemView")) {
-        %init(LegacyPercentHooks);
-    }
     if (objc_getClass("_UIBatteryView")) {
         %init(BatteryHooks);
     } else if (isSB) {

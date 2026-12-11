@@ -5,9 +5,6 @@
 + (BOOL)isOpen;
 + (void)presentInWindow:(UIWindow *)window;
 + (void)closeIfOpen;
-+ (void)beginInteractiveInWindow:(UIWindow *)window;
-+ (void)updateInteractive:(CGFloat)p;
-+ (void)endInteractive:(BOOL)complete;
 @end
 
 // Ana ekranda sag kenardan sola kaydirinca (son sayfadayken) kitapligi acan hareketi kurar
