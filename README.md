@@ -1,4 +1,4 @@
-# Modern1216
+# Modern1218
 
 Yapimci: **4nn0y3dd**
 
@@ -8,14 +8,14 @@ iOS 12 jailbreak tweak:
 - iOS 16 tarzi kilit ekrani saat ozellestirmesi (yazi tipi, renk, boyut, tarih ustte)
 - iOS 16 tarzi kilit ekrani widget'lari (saat altinda sira + tarih yaninda satir ici widget)
 
-Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
+Ayarlar -> Modern1218 uzerinden her sey ayarlanabilir.
 
 ## Kilit ekrani widget'lari
 - Yerlesimler: 4 kucuk, 2 genis, 1 genis + 2 kucuk, 2 kucuk + 1 genis
 - Widget'lar: Pil, Tarih, Hava Durumu, Sonraki Alarm, Muzik, Depolama, Dunya Saati, Yil Ilerlemesi, Ozel Metin
 - Satir ici widget: tarihin yaninda tek satirlik widget (iOS 16'daki gibi)
 - **Duzenleme:** kilit ekraninda saate ya da widget'lara **uzun bas** -> duzenleme ekrani acilir.
-  Bir yuvaya dokun, asagidan widget sec, "Bitti". Ayni seyler Ayarlar -> Modern1216'da da var.
+  Bir yuvaya dokun, asagidan widget sec, "Bitti". Ayni seyler Ayarlar -> Modern1218'da da var.
 - Hava durumu Open-Meteo'dan (anahtarsiz) cekilir; sehri Ayarlar'dan yaz.
 
 ## 3.4.4 degisiklikleri
@@ -24,6 +24,42 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
   renk geri gelir, sonra ince halden ayardaki kalinliga kalinlasir. Baska bir AOD tweaki kullaniliyorsa onunla
   calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
 - Kendi AOD ekranindaki saat/tarih artik tam beyaz.
+
+## 4.0.0 - Modern1218
+- **Isim:** Modern1216 -> **Modern1218** (paket: com.4nn0y3dd.modern1218). Eski surumu kaldirip yenisini kur; ayarlar sifirlanir.
+- **Dil:** Ayarlar > Language. Varsayilan English. Turkce, Espanol, Francais, Deutsch, Portugues, Russkij, Arabic, Chinese (Simplified),
+  Japanese, Korean, Italiano. App Library (kategori adlari, arama, Iptal vb.) tum dillerde; Ayarlar sayfasi Ingilizce + Turkce tam,
+  diger dillerde birkac ana baslik (kalanlar Ingilizce gorunur). Ceviriler: `layout/Library/Modern1218/Lang/<dil>.strings`
+  ("English metin" = "ceviri"; yeni dil eklemek icin yeni bir .strings dosyasi + Root.plist'teki Language listesine kod ekle).
+- **App Library gorunumu (Ayarlar):** bulaniklik yaricapi, beyaz/siyah tint, kart tint, arama cubugu kose yuvarlakligi ve opakligi,
+  acik duvar kagidinda yazi rengini uyarlama.
+- **App Library:** arka plan artik sabit, kaydirdikca bulaniklasir; ana ekran ikonlari parmakla 1:1 sola kayar (gercek sayfa hissi);
+  kategori adlari ortali; acik duvar kagidinda yazilar koyulasir; uygulama acilisi ikondan buyuyen uygulama penceresi.
+- **Spotlight:** her acilista asagi inme hatasi duzeltildi (Spotlight'in kendi transform'una artik dokunulmuyor).
+- **iOS 16 batarya (Neptune / X cubugu gerekmeden):** durum cubugu ogesi gizlenip yerine kendi batarya ikonumuz cizilir.
+
+## 3.8.0 degisiklikleri
+- **Kitaplik arka plani:** siyah/beyaz tint kaldirildi; renk kaymasiz canli bulaniklik (iOS 14 gibi). Ozel bulaniklik
+  sinifi (`_UICustomBlurEffect`) yoksa duz "Regular" bulaniklik kullanilir.
+- **Arama cubugu:** ortada buyutec + "Uygulama Kitapligi" yazisi; dokununca solda buyutec + yazi, liste yumusakca acilir.
+- **Animasyonlar:** ikona basinca kuculur/soluklasir; uygulama acilirken ikon tikladigin yerden buyuyerek ekrani kaplar
+  ve kitaplik solar; kategori karti tikladigin kartin icinden buyuyerek acilir, ikonlar sirayla belirir; arama/liste gecisi
+  yumusak; liste satirlari basinca soluklasir.
+- **Acma hareketi:** artik son sayfada ekranin HERHANGI bir yerinden sola kaydirmak yeterli (kenardan baslamak sart degil).
+  Ikon duzenleme modunda ya da acik klasorde karismaz.
+- **iOS 16 batarya (ana tuslu cihazlar):** eski durum cubugunda ikon resim olarak cizildigi icin batarya resmini kendimiz
+  ciziyoruz: yuzde rakami ikonun icinden "oyulmus", sarj olurken yesil, dusuk guc modunda sari, %20 alti kirmizi.
+  Sistemin yanindaki "%87" yazisi otomatik gizlenir. Console: `eski durum cubugu batarya hook'u kuruldu`.
+
+## 3.7.0 degisiklikleri (Uygulama Kitapligi gercekci gorunum)
+- **Arka plan:** duvar kagidi gorseli yerine canli bulaniklik; kitaplik acikken ana ekran ikonlari, dock ve sayfa noktalari
+  gizlenir (kapaninca geri gelir), boylece arkada sadece bulanik duvar kagidi gorunur (duz siyah arka plan sorunu cozuldu).
+- **Etkilesimli acilis:** sag kenardan sola surukleyince kitaplik parmagi takip eder, ana ekran solar; yeterince
+  surukleyince ya da hizli firlatinca acilir, yoksa geri doner.
+- **Sayfa noktalari:** sahte "Ana Ekran" dugmesi kaldirildi; iOS 14'teki gibi alttaki noktalar (son nokta = kitaplik).
+  Geri donmek icin saga kaydir ya da ana tus.
+- **Asagi cekince A-Z liste:** kitapligi asagi cekip birakinca arama + alfabetik liste acilir.
+- **Etiketler:** kategori adlari kartin altinda soldan hizali; Turkce iOS 14 adlari ("Yardimci Programlar", "Yaraticilik" eklendi).
 
 ## 3.6.2 degisiklikleri
 - **Uygulama Kitapligi iOS 14 gorunumune yaklasti:** ana ekran duvar kagidi (bulunabilirse) guclu bulaniklikla arka plan
@@ -89,7 +125,7 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
 - **Saat kalinlik animasyonu hizlandi ve yumusadi:** 0.38 sn, CADisplayLink ile 60 fps; fontlar onbellekte
   (eskiden her karede font dosyalari taraniyordu); animasyon sirasinda widget'lar yeniden kurulmuyor.
 - **AOD:** `setBacklightFactor:source:` yaninda `_animateBacklightToFactor:duration:source:silently:completion:`
-  da baglandi. Console'da (`Modern1216` filtresi) `AOD: ... baglandi` satirlari, `SBBacklightController ...`
+  da baglandi. Console'da (`Modern1218` filtresi) `AOD: ... baglandi` satirlari, `SBBacklightController ...`
   metod listesi ve `hasBlankedScreen=` satirlari gorunur; AOD calismazsa bunlari gonder.
 
 ## 3.4.0 degisiklikleri
@@ -115,7 +151,7 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
   (UILabel) gercek alt sinirina bakar ve listeyi ekranin altindaki bosluga gore kaydirir. Yeni bildirim gelince
   / yigin acilinca 0.5 sn icinde yeniden hesaplar, kaydirirken karismaz.
 - Bulunamazsa Console'a view agaci yazar (`agac ...` satirlari). Sorun giderme icin o satirlari gonder.
-  Filtre: `Modern1216`. Beklenen satirlar: `bildirim listesi: ...` ve `alta yasla: yazi=N ...`.
+  Filtre: `Modern1218`. Beklenen satirlar: `bildirim listesi: ...` ve `alta yasla: yazi=N ...`.
 
 ## 3.2.0 degisiklikleri
 - Widget arka plani artik **bulanik (blur)**; yazi rengi aciksa koyu, koyuysa acik blur kullanir. Ayarlardan kapatilabilir.
@@ -134,17 +170,17 @@ Ayarlar -> Modern1216 uzerinden her sey ayarlanabilir.
 
 ## Derleme (GitHub Actions)
 1. Repoya push et (`.github` klasoru dahil).
-2. Actions -> son calisma -> Artifacts -> `Modern1216-deb`.
+2. Actions -> son calisma -> Artifacts -> `Modern1218-deb`.
 3. `.deb` dosyasini kur, respring at.
 
 ## Sorun giderme
-Console / `idevicesyslog` ile `Modern1216` kelimesini filtrele.
+Console / `idevicesyslog` ile `Modern1218` kelimesini filtrele.
 - `bildirim listesi bulunamadi`: widget'larin altindaki bildirimler kaymiyor demektir,
   Ayarlar'dan "Bildirimleri Asagi Kaydir"i kapat ya da dikey konumu ayarla.
 - `ipucu view'lari: N`: "daha eski bildirim yok" yazisi bulundu ve kaydirildi. Hic yazmiyorsa yazi bulunamamistir.
 - `SBFLockScreenDateView bulunamadi`: saat/widget kismi baglanamamis.
 
 ## Fontlar
-`layout/Library/Modern1216/Fonts/` icindeki SF Pro Rounded, New York, SF Compact ve SF Mono
+`layout/Library/Modern1218/Fonts/` icindeki SF Pro Rounded, New York, SF Compact ve SF Mono
 dosyalari Apple'in fontlaridir (yalnizca rakam/harf araligina kucultuldu) ve kisisel kullanim icindir.
 **Bu repoyu PRIVATE (ozel) tut ve .deb dosyasini baskalarina dagitma.**

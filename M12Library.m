@@ -2,12 +2,131 @@
 // Uygulamalar LSApplicationWorkspace'ten okunur, kategorilere ayrilir; her kategori 2x2 ikonlu bir kart.
 // Son ana ekran sayfasindayken sag kenardan sola kaydirinca acilir; ana tus / "Ana Ekran" dugmesi / saga kaydirma kapatir.
 #import "M12Library.h"
+#import "M12Lang.h"
+#import <dlfcn.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 
 static __weak M12Library *gLib;
+static UIScrollView *M12FindIconScroll(UIView *root, int depth);
+static NSArray<UIView *> *gHome;     // kitaplik aciKken gizlenen ana ekran gorunumleri (ikonlar, dock, sayfa noktalari)
+static NSInteger gHomePages = 2;
+static BOOL gInteractive;
+static UIVisualEffectView *gBackdrop;      // sabit duran bulanik arka plan (kitaplik acildikca belirir)
+static BOOL gLibLight;                     // duvar kagidi acik renkli mi (yazilar koyulasir)
+static BOOL gLibAdaptive = YES;
+static CGFloat gLibBlurRadius = 30, gLibTintWhite = 0, gLibTintBlack = 0, gLibCardTint = 0.20, gLibSearchRadius = 10, gLibSearchAlpha = 0.22;
+
+static double M12LibPref(CFStringRef key, double def) {
+    double r = def;
+    CFPropertyListRef v = CFPreferencesCopyAppValue(key, CFSTR("com.4nn0y3dd.modern1218"));
+    if (v) {
+        if (CFGetTypeID(v) == CFNumberGetTypeID()) CFNumberGetValue((CFNumberRef)v, kCFNumberDoubleType, &r);
+        else if (CFGetTypeID(v) == CFBooleanGetTypeID()) r = CFBooleanGetValue((CFBooleanRef)v) ? 1 : 0;
+        CFRelease(v);
+    }
+    return r;
+}
+
+// Duvar kagidinin parlakligini olc (ekran goruntusunun ortanca parlakligi)
+static int M12CmpFloat(const void *a, const void *b) {
+    float x = *(const float *)a, y = *(const float *)b;
+    return x < y ? -1 : (x > y ? 1 : 0);
+}
+static BOOL M12WallpaperIsLight(void) {
+    typedef UIImage *(*ScreenFn)(void);
+    ScreenFn f = (ScreenFn)dlsym(RTLD_DEFAULT, "_UICreateScreenUIImage");
+    if (!f) return NO;
+    UIImage *img = f();
+    if (!img.CGImage) return NO;
+    enum { N = 16 };
+    unsigned char px[N * N * 4];
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef c = CGBitmapContextCreate(px, N, N, 8, N * 4, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(cs);
+    if (!c) return NO;
+    CGContextSetInterpolationQuality(c, kCGInterpolationMedium);
+    CGContextDrawImage(c, CGRectMake(0, 0, N, N), img.CGImage);
+    CGContextRelease(c);
+    float lum[N * N];
+    for (int i = 0; i < N * N; i++) lum[i] = (0.299f * px[i * 4] + 0.587f * px[i * 4 + 1] + 0.114f * px[i * 4 + 2]) / 255.0f;
+    qsort(lum, N * N, sizeof(float), M12CmpFloat);
+    float median = lum[N * N / 2];
+    NSLog(@"[Modern1218] duvar kagidi parlakligi (ortanca): %.2f", median);
+    return median > 0.62f;
+}
+
+static UIColor *M12LibText(CGFloat a) {
+    return gLibLight ? [UIColor colorWithWhite:0 alpha:MIN(a * 0.8, 1)] : [UIColor colorWithWhite:1 alpha:a];
+}
+
+// Ikonun ortalama rengi (acilis animasyonunda uygulama "penceresi" icin)
+static UIColor *M12AvgColor(UIImage *img) {
+    CGImageRef cg = img.CGImage;
+    if (!cg) return [UIColor blackColor];
+    unsigned char px[4] = {0, 0, 0, 0};
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef c = CGBitmapContextCreate(px, 1, 1, 8, 4, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(cs);
+    if (!c) return [UIColor blackColor];
+    CGContextSetInterpolationQuality(c, kCGInterpolationMedium);
+    CGContextDrawImage(c, CGRectMake(0, 0, 1, 1), cg);
+    CGContextRelease(c);
+    CGFloat a = px[3] / 255.0;
+    if (a < 0.05) return [UIColor blackColor];
+    return [UIColor colorWithRed:MIN(px[0] / 255.0 / a, 1) green:MIN(px[1] / 255.0 / a, 1) blue:MIN(px[2] / 255.0 / a, 1) alpha:1];
+}
 static const void *kAppKey = &kAppKey;
 static const void *kGroupKey = &kGroupKey;
+
+#pragma mark - Ana ekrani gizle / goster
+
+static void M12CollectHome(UIView *v, int depth, NSMutableArray *out) {
+    if (depth > 8) return;
+    for (UIView *sub in v.subviews) {
+        if ([sub isKindOfClass:[M12Library class]]) continue;
+        NSString *n = NSStringFromClass([sub class]);
+        if ([n containsString:@"IconScrollView"] || [n containsString:@"DockView"] || [n containsString:@"PageControl"]) {
+            [out addObject:sub];
+            continue;
+        }
+        M12CollectHome(sub, depth + 1, out);
+    }
+}
+
+// p: 0 = ana ekran normal, 1 = kitaplik tam acik. Ikon sayfalari parmakla 1:1 sola kayar, dock/noktalar solar
+static void M12SetHomeProgress(CGFloat p) {
+    p = MIN(MAX(p, 0), 1);
+    for (UIView *v in gHome) {
+        if ([NSStringFromClass([v class]) containsString:@"IconScrollView"]) {
+            v.transform = CGAffineTransformMakeTranslation(-p * v.bounds.size.width, 0);
+        } else {
+            v.alpha = MAX(1 - p * 1.6, 0);
+        }
+    }
+}
+
+static void M12SetBackdropAlpha(CGFloat a) { gBackdrop.alpha = a; }
+
+static void M12RemoveBackdrop(BOOL animated) {
+    UIVisualEffectView *bd = gBackdrop;
+    gBackdrop = nil;
+    if (!bd) return;
+    if (animated) {
+        [UIView animateWithDuration:0.28 animations:^{ bd.alpha = 0; } completion:^(BOOL f) { [bd removeFromSuperview]; }];
+    } else {
+        [bd removeFromSuperview];
+    }
+}
+
+static void M12RestoreHome(BOOL animated) {
+    NSArray *home = gHome;
+    gHome = nil;
+    if (!home.count) return;
+    void (^restore)(void) = ^{ for (UIView *v in home) { v.alpha = 1.0; v.transform = CGAffineTransformIdentity; } };
+    if (animated) [UIView animateWithDuration:0.25 animations:restore];
+    else restore();
+}
 
 #pragma mark - Veri
 
@@ -36,15 +155,16 @@ static id M12PV(id obj, NSString *key) {
 static NSString *M12CatFromKey(NSString *k) {
     NSString *s = k.lowercaseString;
 #define HAS(x) ([s rangeOfString:x].location != NSNotFound)
-    if (HAS(@"social")) return @"Sosyal";
-    if (HAS(@"games")) return @"Oyunlar";
-    if (HAS(@"utilit") || HAS(@"developer")) return @"Yardımcı Araçlar";
-    if (HAS(@"productiv") || HAS(@"business") || HAS(@"finance")) return @"Üretkenlik ve Finans";
-    if (HAS(@"entertain") || HAS(@"music") || HAS(@"video") || HAS(@"photo") || HAS(@"graphics")) return @"Eğlence";
-    if (HAS(@"travel") || HAS(@"navigation") || HAS(@"weather")) return @"Seyahat";
-    if (HAS(@"shopping") || HAS(@"food") || HAS(@"lifestyle")) return @"Alışveriş ve Yemek";
-    if (HAS(@"health") || HAS(@"medical") || HAS(@"sports")) return @"Sağlık ve Fitness";
-    if (HAS(@"education") || HAS(@"reference") || HAS(@"book") || HAS(@"news") || HAS(@"magazine")) return @"Bilgi ve Okuma";
+    if (HAS(@"social")) return @"Social";
+    if (HAS(@"games")) return @"Games";
+    if (HAS(@"utilit") || HAS(@"developer")) return @"Utilities";
+    if (HAS(@"productiv") || HAS(@"business") || HAS(@"finance")) return @"Productivity & Finance";
+    if (HAS(@"photo") || HAS(@"graphics")) return @"Creativity";
+    if (HAS(@"entertain") || HAS(@"music") || HAS(@"video")) return @"Entertainment";
+    if (HAS(@"travel") || HAS(@"navigation") || HAS(@"weather")) return @"Travel";
+    if (HAS(@"shopping") || HAS(@"food") || HAS(@"lifestyle")) return @"Shopping & Food";
+    if (HAS(@"health") || HAS(@"medical") || HAS(@"sports")) return @"Health & Fitness";
+    if (HAS(@"education") || HAS(@"reference") || HAS(@"book") || HAS(@"news") || HAS(@"magazine")) return @"Information & Reading";
 #undef HAS
     return nil;
 }
@@ -54,23 +174,23 @@ static NSString *M12CatFromBundle(NSString *bid) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         t = @{
-            @"com.apple.MobileSMS": @"Sosyal", @"com.apple.facetime": @"Sosyal", @"com.apple.mobilephone": @"Sosyal",
-            @"com.apple.mobilesafari": @"Yardımcı Araçlar", @"com.apple.calculator": @"Yardımcı Araçlar",
-            @"com.apple.compass": @"Yardımcı Araçlar", @"com.apple.Measure": @"Yardımcı Araçlar",
-            @"com.apple.mobiletimer": @"Yardımcı Araçlar", @"com.apple.Preferences": @"Yardımcı Araçlar",
-            @"com.apple.VoiceMemos": @"Yardımcı Araçlar", @"com.saurik.Cydia": @"Yardımcı Araçlar",
-            @"org.coolstar.SileoStore": @"Yardımcı Araçlar", @"xyz.willy.Zebra": @"Yardımcı Araçlar",
-            @"com.tigisoftware.Filza": @"Yardımcı Araçlar",
-            @"com.apple.mobilemail": @"Üretkenlik ve Finans", @"com.apple.mobilecal": @"Üretkenlik ve Finans",
-            @"com.apple.reminders": @"Üretkenlik ve Finans", @"com.apple.mobilenotes": @"Üretkenlik ve Finans",
-            @"com.apple.stocks": @"Üretkenlik ve Finans", @"com.apple.Passbook": @"Üretkenlik ve Finans",
-            @"com.apple.DocumentsApp": @"Üretkenlik ve Finans",
-            @"com.apple.camera": @"Eğlence", @"com.apple.mobileslideshow": @"Eğlence", @"com.apple.Music": @"Eğlence",
-            @"com.apple.videos": @"Eğlence", @"com.apple.podcasts": @"Eğlence", @"com.apple.tv": @"Eğlence",
-            @"com.apple.MobileStore": @"Eğlence", @"com.apple.AppStore": @"Eğlence",
-            @"com.apple.Maps": @"Seyahat", @"com.apple.weather": @"Seyahat",
-            @"com.apple.Health": @"Sağlık ve Fitness",
-            @"com.apple.iBooks": @"Bilgi ve Okuma", @"com.apple.News": @"Bilgi ve Okuma",
+            @"com.apple.MobileSMS": @"Social", @"com.apple.facetime": @"Social", @"com.apple.mobilephone": @"Social",
+            @"com.apple.mobilesafari": @"Utilities", @"com.apple.calculator": @"Utilities",
+            @"com.apple.compass": @"Utilities", @"com.apple.Measure": @"Utilities",
+            @"com.apple.mobiletimer": @"Utilities", @"com.apple.Preferences": @"Utilities",
+            @"com.apple.VoiceMemos": @"Utilities", @"com.saurik.Cydia": @"Utilities",
+            @"org.coolstar.SileoStore": @"Utilities", @"xyz.willy.Zebra": @"Utilities",
+            @"com.tigisoftware.Filza": @"Utilities",
+            @"com.apple.mobilemail": @"Productivity & Finance", @"com.apple.mobilecal": @"Productivity & Finance",
+            @"com.apple.reminders": @"Productivity & Finance", @"com.apple.mobilenotes": @"Productivity & Finance",
+            @"com.apple.stocks": @"Productivity & Finance", @"com.apple.Passbook": @"Productivity & Finance",
+            @"com.apple.DocumentsApp": @"Productivity & Finance",
+            @"com.apple.camera": @"Creativity", @"com.apple.mobileslideshow": @"Creativity", @"com.apple.Music": @"Entertainment",
+            @"com.apple.videos": @"Entertainment", @"com.apple.podcasts": @"Entertainment", @"com.apple.tv": @"Entertainment",
+            @"com.apple.MobileStore": @"Entertainment", @"com.apple.AppStore": @"Entertainment",
+            @"com.apple.Maps": @"Travel", @"com.apple.weather": @"Travel",
+            @"com.apple.Health": @"Health & Fitness",
+            @"com.apple.iBooks": @"Information & Reading", @"com.apple.News": @"Information & Reading",
         };
     });
     return t[bid];
@@ -118,7 +238,7 @@ static NSArray<M12LibApp *> *M12LoadApps(void) {
             id key = ((id (*)(id, SEL, id, Class))objc_msgSend)(proxy, infoSel, @"LSApplicationCategoryType", [NSString class]);
             if ([key isKindOfClass:[NSString class]]) cat = M12CatFromKey(key);
         }
-        if (!cat) cat = @"Diğer";
+        if (!cat) cat = @"Other";
 
         NSDate *date = nil;
         for (NSString *dk in @[@"registrationDate", @"installDate", @"dateInstalled"]) {
@@ -136,7 +256,7 @@ static NSArray<M12LibApp *> *M12LoadApps(void) {
     return out;
 }
 
-// iOS 14'teki iki ust kart: "Oneriler" ve "Son Eklenenler"
+// iOS 14'teki iki ust kart: "Suggestions" ve "Son Eklenenler"
 static NSArray<M12LibGroup *> *M12TopGroups(NSArray<M12LibApp *> *apps) {
     NSMutableArray *out = [NSMutableArray array];
 
@@ -150,7 +270,7 @@ static NSArray<M12LibGroup *> *M12TopGroups(NSArray<M12LibApp *> *apps) {
     for (M12LibApp *a in apps) { if (sug.count >= 4) break; if (![sug containsObject:a]) [sug addObject:a]; }
     if (sug.count) {
         M12LibGroup *g = [[M12LibGroup alloc] init];
-        g.title = @"Öneriler"; g.apps = sug;
+        g.title = @"Suggestions"; g.apps = sug;
         [out addObject:g];
     }
 
@@ -161,7 +281,7 @@ static NSArray<M12LibGroup *> *M12TopGroups(NSArray<M12LibApp *> *apps) {
     for (M12LibApp *a in byDate) { if (rec.count >= 4) break; [rec addObject:a]; }
     if (rec.count) {
         M12LibGroup *g = [[M12LibGroup alloc] init];
-        g.title = @"Son Eklenenler"; g.apps = rec;
+        g.title = @"Recently Added"; g.apps = rec;
         [out addObject:g];
     }
     return out;
@@ -175,8 +295,8 @@ static NSArray<M12LibGroup *> *M12MakeGroups(NSArray<M12LibApp *> *apps) {
         [g.apps addObject:a];
     }
     NSMutableArray *out = [NSMutableArray array];
-    NSArray *order = @[@"Sosyal", @"Yardımcı Araçlar", @"Üretkenlik ve Finans", @"Eğlence", @"Seyahat",
-                       @"Alışveriş ve Yemek", @"Sağlık ve Fitness", @"Bilgi ve Okuma", @"Oyunlar", @"Diğer"];
+    NSArray *order = @[@"Social", @"Utilities", @"Productivity & Finance", @"Entertainment", @"Creativity", @"Travel",
+                       @"Shopping & Food", @"Health & Fitness", @"Information & Reading", @"Games", @"Other"];
     for (NSString *t in order) {
         M12LibGroup *g = d[t];
         if (!g) continue;
@@ -241,6 +361,39 @@ static void M12Launch(NSString *bid) {
     if ([app respondsToSelector:s]) ((void (*)(id, SEL, id, BOOL))objc_msgSend)(app, s, bid, NO);
 }
 
+// iOS 14'teki gibi renk kaymasiz (siyah/beyaz tint'siz) bulaniklik. Ozel sinif yoksa Regular'a duser.
+static UIVisualEffect *M12CustomBlur(CGFloat radius, UIColor *tint, CGFloat tintAlpha, CGFloat sat, UIBlurEffectStyle fallback) {
+    Class c = NSClassFromString(@"_UICustomBlurEffect");
+    if (c) {
+        @try {
+            id e = [[c alloc] init];
+            [e setValue:@(radius) forKey:@"blurRadius"];
+            [e setValue:@(1.0) forKey:@"scale"];
+            [e setValue:@(sat) forKey:@"saturationDeltaFactor"];
+            if (tint) {
+                [e setValue:tint forKey:@"colorTint"];
+                [e setValue:@(tintAlpha) forKey:@"colorTintAlpha"];
+            }
+            if ([e isKindOfClass:[UIVisualEffect class]]) return e;
+        } @catch (NSException *x) {}
+    }
+    return [UIBlurEffect effectWithStyle:fallback];
+}
+
+static BOOL M12IsCustomBlur(UIVisualEffect *e) {
+    Class c = NSClassFromString(@"_UICustomBlurEffect");
+    return c && [e isKindOfClass:c];
+}
+
+// Kart/ikon konumundan acilan gorunumun baslangic donusumu (zoom-from-source)
+static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
+    CGSize ts = target.bounds.size;
+    CGPoint tc = target.center;
+    CGFloat sx = MAX(s.size.width, 1) / MAX(ts.width, 1), sy = MAX(s.size.height, 1) / MAX(ts.height, 1);
+    return CGAffineTransformConcat(CGAffineTransformMakeScale(sx, sy),
+                                   CGAffineTransformMakeTranslation(CGRectGetMidX(s) - tc.x, CGRectGetMidY(s) - tc.y));
+}
+
 #pragma mark - Arama listesi hucresi
 
 @interface M12LibCell : UITableViewCell
@@ -255,10 +408,14 @@ static void M12Launch(NSString *bid) {
         _iconView.layer.cornerRadius = 10;
         _iconView.layer.masksToBounds = YES;
         [self.contentView addSubview:_iconView];
-        self.textLabel.textColor = [UIColor whiteColor];
+        self.textLabel.textColor = M12LibText(1.0);
         self.textLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightMedium];
     }
     return self;
+}
+- (void)setHighlighted:(BOOL)h animated:(BOOL)a {
+    [super setHighlighted:h animated:a];
+    [UIView animateWithDuration:0.12 animations:^{ self.contentView.alpha = h ? 0.55 : 1.0; }];
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
@@ -270,7 +427,7 @@ static void M12Launch(NSString *bid) {
 
 #pragma mark - Kitaplik
 
-@interface M12Library () <UITextFieldDelegate, UITableViewDataSource, UITableViewDelegate, UIGestureRecognizerDelegate>
+@interface M12Library () <UITextFieldDelegate, UITableViewDataSource, UITableViewDelegate, UIScrollViewDelegate, UIGestureRecognizerDelegate>
 @end
 
 @implementation M12Library {
@@ -279,7 +436,10 @@ static void M12Launch(NSString *bid) {
     UITextField *_search;
     UIButton *_cancel;
     UITableView *_table;
-    UIButton *_pill;
+    UIView *_dots;
+    UIView *_hint;
+    UIView *_popupCard;
+    CGRect _popupSrc;
     UIView *_popup;
     NSArray<M12LibApp *> *_apps;
     NSArray<M12LibGroup *> *_groups;
@@ -292,57 +452,111 @@ static void M12Launch(NSString *bid) {
 
 + (BOOL)isOpen { return gLib != nil; }
 
-+ (void)presentInWindow:(UIWindow *)window {
++ (void)beginInteractiveInWindow:(UIWindow *)window {
     if (!window || gLib) return;
     CGRect wb = window.bounds;
+    M12LangReload();
+    gLibBlurRadius  = MIN(MAX(M12LibPref(CFSTR("libBlurRadius"), 30), 2), 80);
+    gLibTintWhite   = MIN(MAX(M12LibPref(CFSTR("libTintWhite"), 0), 0), 0.8);
+    gLibTintBlack   = MIN(MAX(M12LibPref(CFSTR("libTintBlack"), 0), 0), 0.8);
+    gLibCardTint    = MIN(MAX(M12LibPref(CFSTR("libCardTint"), 0.20), 0), 0.8);
+    gLibSearchRadius = MIN(MAX(M12LibPref(CFSTR("libSearchRadius"), 10), 0), 20);
+    gLibSearchAlpha = MIN(MAX(M12LibPref(CFSTR("libSearchAlpha"), 0.22), 0.03), 0.6);
+    gLibAdaptive    = M12LibPref(CFSTR("libAdaptive"), 1) > 0.5;
+    gLibLight = gLibAdaptive ? M12WallpaperIsLight() : NO;      // ana ekran hala gorunurken olc
+
+    UIScrollView *sv = M12FindIconScroll(window, 0);
+    gHomePages = (sv && sv.bounds.size.width > 1) ? MAX(1, lround(sv.contentSize.width / sv.bounds.size.width)) : 2;
+    NSMutableArray *home = [NSMutableArray array];
+    M12CollectHome(window, 0, home);
+    gHome = home;
+
+    // Sabit duran, tint'i ayarlanabilir bulanik arka plan: kaydirdikca belirir (iOS 14: duvar kagidi bulaniklasir)
+    UIColor *tint = nil;
+    CGFloat ta = 0;
+    if (gLibTintWhite >= gLibTintBlack && gLibTintWhite > 0.01) { tint = [UIColor whiteColor]; ta = gLibTintWhite; }
+    else if (gLibTintBlack > 0.01) { tint = [UIColor blackColor]; ta = gLibTintBlack; }
+    else if (gLibLight) { tint = [UIColor whiteColor]; ta = 0.10; }
+    UIVisualEffectView *bd = [[UIVisualEffectView alloc] initWithEffect:M12CustomBlur(gLibBlurRadius, tint, ta, 1.6, UIBlurEffectStyleRegular)];
+    bd.frame = wb;
+    bd.alpha = 0;
+    bd.userInteractionEnabled = NO;
+    [window addSubview:bd];
+    gBackdrop = bd;
+
     M12Library *l = [[M12Library alloc] initWithFrame:CGRectOffset(wb, wb.size.width, 0)];
     gLib = l;
+    gInteractive = YES;
     [window addSubview:l];
     [l reload];
-    [UIView animateWithDuration:0.42 delay:0 usingSpringWithDamping:0.9 initialSpringVelocity:0.2 options:0 animations:^{
-        l.frame = wb;
-    } completion:nil];
-    UIImpactFeedbackGenerator *g = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-    [g impactOccurred];
+}
+
+// p: 0 (kapali) .. 1 (acik)
++ (void)updateInteractive:(CGFloat)p {
+    M12Library *l = gLib;
+    if (!l || !gInteractive) return;
+    p = MIN(MAX(p, 0), 1);
+    CGFloat W = l.superview.bounds.size.width;
+    l.frame = CGRectMake(W * (1 - p), 0, W, l.superview.bounds.size.height);
+    M12SetHomeProgress(p);
+    M12SetBackdropAlpha(p);
+}
+
++ (void)endInteractive:(BOOL)complete {
+    M12Library *l = gLib;
+    if (!l || !gInteractive) return;
+    gInteractive = NO;
+    CGRect full = l.superview.bounds;
+    if (complete) {
+        [UIView animateWithDuration:0.42 delay:0 usingSpringWithDamping:1.0 initialSpringVelocity:0.2 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+            l.frame = full;
+            M12SetHomeProgress(1);
+            M12SetBackdropAlpha(1);
+        } completion:nil];
+        UIImpactFeedbackGenerator *g = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+        [g impactOccurred];
+    } else {
+        gLib = nil;
+        M12RestoreHome(YES);
+        M12RemoveBackdrop(YES);
+        [UIView animateWithDuration:0.25 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+            l.frame = CGRectOffset(full, full.size.width, 0);
+        } completion:^(BOOL f) { [l removeFromSuperview]; }];
+    }
+}
+
++ (void)presentInWindow:(UIWindow *)window {
+    [self beginInteractiveInWindow:window];
+    [self endInteractive:YES];
 }
 
 + (void)closeIfOpen {
     M12Library *l = gLib;
     if (!l) return;
     gLib = nil;
+    gInteractive = NO;
     [l endEditing:YES];
-    [UIView animateWithDuration:0.28 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
+    M12RestoreHome(YES);
+    M12RemoveBackdrop(YES);
+    [UIView animateWithDuration:0.32 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
         l.frame = CGRectOffset(l.frame, l.bounds.size.width, 0);
     } completion:^(BOOL f) { [l removeFromSuperview]; }];
 }
 
 - (instancetype)initWithFrame:(CGRect)f {
     if ((self = [super initWithFrame:f])) {
-        UIImage *wp = M12WallpaperImage();
-        if (wp) {   // gercek duvar kagidi + guclu bulaniklik (iOS 14 gorunumu); alttaki ana ekran ikonlari tamamen gizlenir
-            UIImageView *iv = [[UIImageView alloc] initWithImage:wp];
-            iv.frame = self.bounds;
-            iv.contentMode = UIViewContentModeScaleAspectFill;
-            iv.clipsToBounds = YES;
-            iv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-            [self addSubview:iv];
-        } else {
-            self.backgroundColor = [UIColor colorWithWhite:0.08 alpha:1.0];
-        }
-        _blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
-        _blur.frame = self.bounds;
-        _blur.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        _blur.contentView.backgroundColor = [UIColor colorWithWhite:0 alpha:wp ? 0.22 : 0.0];
-        [self addSubview:_blur];
+        // iOS 14 gorunumu: ana ekran ikonlari gizlenir, arkada yalnizca duvar kagidi canli olarak bulaniklasir
+        self.backgroundColor = [UIColor clearColor];
 
         _scroll = [[UIScrollView alloc] init];
         _scroll.alwaysBounceVertical = YES;
         _scroll.showsVerticalScrollIndicator = NO;
+        _scroll.delegate = self;
         [self addSubview:_scroll];
 
         _table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
         _table.backgroundColor = [UIColor clearColor];
-        _table.separatorColor = [UIColor colorWithWhite:1 alpha:0.12];
+        _table.separatorColor = gLibLight ? [UIColor colorWithWhite:0 alpha:0.12] : [UIColor colorWithWhite:1 alpha:0.12];
         _table.dataSource = self;
         _table.delegate = self;
         _table.rowHeight = 60;
@@ -352,16 +566,16 @@ static void M12Launch(NSString *bid) {
         [self addSubview:_table];
 
         _search = [[UITextField alloc] init];
-        _search.backgroundColor = [UIColor colorWithWhite:1 alpha:0.22];
-        _search.layer.cornerRadius = 11;
-        _search.textColor = [UIColor whiteColor];
-        _search.tintColor = [UIColor whiteColor];
+        _search.backgroundColor = gLibLight ? [UIColor colorWithWhite:0 alpha:MIN(gLibSearchAlpha * 0.5, 0.3)] : [UIColor colorWithWhite:1 alpha:gLibSearchAlpha];
+        _search.layer.cornerRadius = gLibSearchRadius;
+        _search.textColor = M12LibText(1.0);
+        _search.tintColor = M12LibText(1.0);
         _search.font = [UIFont systemFontOfSize:17];
         _search.autocorrectionType = UITextAutocorrectionTypeNo;
         _search.autocapitalizationType = UITextAutocapitalizationTypeNone;
         _search.returnKeyType = UIReturnKeySearch;
         _search.clearButtonMode = UITextFieldViewModeWhileEditing;
-        _search.keyboardAppearance = UIKeyboardAppearanceDark;
+        _search.keyboardAppearance = gLibLight ? UIKeyboardAppearanceLight : UIKeyboardAppearanceDark;
         _search.delegate = self;
         [self updatePlaceholder];
         _search.textAlignment = NSTextAlignmentCenter;
@@ -369,21 +583,15 @@ static void M12Launch(NSString *bid) {
         [self addSubview:_search];
 
         _cancel = [UIButton buttonWithType:UIButtonTypeSystem];
-        [_cancel setTitle:@"İptal" forState:UIControlStateNormal];
-        [_cancel setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        [_cancel setTitle:M12L(@"Cancel") forState:UIControlStateNormal];
+        [_cancel setTitleColor:M12LibText(1.0) forState:UIControlStateNormal];
         _cancel.hidden = YES;
         [_cancel addTarget:self action:@selector(cancelSearch) forControlEvents:UIControlEventTouchUpInside];
         [self addSubview:_cancel];
 
-        _pill = [UIButton buttonWithType:UIButtonTypeCustom];
-        [_pill setTitle:@"Ana Ekran" forState:UIControlStateNormal];
-        [_pill setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-        _pill.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
-        _pill.backgroundColor = [UIColor colorWithWhite:1 alpha:0.14];
-        _pill.alpha = 0.8;
-        _pill.layer.cornerRadius = 17;
-        [_pill addTarget:[M12Library class] action:@selector(closeIfOpen) forControlEvents:UIControlEventTouchUpInside];
-        [self addSubview:_pill];
+        _dots = [[UIView alloc] init];
+        _dots.userInteractionEnabled = NO;
+        [self addSubview:_dots];
 
         UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(panClose:)];
         pan.delegate = self;
@@ -392,16 +600,35 @@ static void M12Launch(NSString *bid) {
     return self;
 }
 
-// Ortalanmis "ara" yer tutucusu: vektor buyutec + yazi (iOS 14 gibi)
+// iOS 14: durgunken ortada buyutec + "Uygulama Kitapligi"; dokununca solda buyutec + ayni yazi
 - (void)updatePlaceholder {
-    NSTextAttachment *att = [[NSTextAttachment alloc] init];
-    att.image = M12MagnifierImage(16, [UIColor colorWithWhite:1 alpha:0.6]);
-    att.bounds = CGRectMake(0, -2.5, 15, 15);
-    NSMutableAttributedString *ph = [[NSMutableAttributedString alloc] initWithAttributedString:[NSAttributedString attributedStringWithAttachment:att]];
-    [ph appendAttributedString:[[NSAttributedString alloc] initWithString:@"  Uygulama Kitaplığı"
-                                attributes:@{NSForegroundColorAttributeName: [UIColor colorWithWhite:1 alpha:0.6],
-                                             NSFontAttributeName: [UIFont systemFontOfSize:17]}]];
-    _search.attributedPlaceholder = ph;
+    UIColor *dim = M12LibText(0.62);
+    UIImageView *mag = [[UIImageView alloc] initWithImage:M12MagnifierImage(16, dim)];
+    mag.contentMode = UIViewContentModeCenter;
+    mag.frame = CGRectMake(0, 0, 30, 16);
+    _search.leftView = mag;
+    _search.leftViewMode = UITextFieldViewModeWhileEditing;
+    _search.attributedPlaceholder = _searching ?
+        [[NSAttributedString alloc] initWithString:M12L(@"App Library")
+                                        attributes:@{NSForegroundColorAttributeName: dim, NSFontAttributeName: [UIFont systemFontOfSize:17]}] :
+        [[NSAttributedString alloc] initWithString:@""];
+
+    if (!_hint) {
+        _hint = [[UIView alloc] init];
+        _hint.userInteractionEnabled = NO;
+        UIImageView *ic = [[UIImageView alloc] initWithImage:M12MagnifierImage(16, dim)];
+        ic.frame = CGRectMake(0, 3, 16, 16);
+        UILabel *l = [[UILabel alloc] init];
+        l.text = M12L(@"App Library");
+        l.textColor = dim;
+        l.font = [UIFont systemFontOfSize:17];
+        [l sizeToFit];
+        l.frame = CGRectMake(22, 0, l.bounds.size.width, 22);
+        _hint.bounds = CGRectMake(0, 0, 22 + l.bounds.size.width, 22);
+        [_hint addSubview:ic];
+        [_hint addSubview:l];
+        [self addSubview:_hint];
+    }
 }
 
 - (void)reload {
@@ -423,8 +650,29 @@ static void M12Launch(NSString *bid) {
     _cancel.frame = CGRectMake(W - 16 - 60, top + 8, 60, 38);
     _scroll.frame = CGRectMake(0, top + 58, W, H - top - 58);
     _table.frame = _scroll.frame;
-    _pill.frame = CGRectMake((W - 120) / 2, H - 52, 120, 34);
+    [self layoutDots];
+    _hint.center = CGPointMake(CGRectGetMidX(_search.frame), CGRectGetMidY(_search.frame));
+    [self bringSubviewToFront:_hint];
     if (fabs(_builtWidth - W) > 0.5 && !_searching) [self buildCards];
+}
+
+// iOS 14'teki gibi: ana ekran sayfalari noktalar, son (vurgulu) nokta Uygulama Kitapligi
+- (void)layoutDots {
+    for (UIView *v in [_dots.subviews copy]) [v removeFromSuperview];
+    NSInteger n = MAX(gHomePages, 1) + 1;
+    CGFloat d = 7, gap = 9;
+    CGFloat total = n * d + (n - 1) * gap;
+    CGFloat W = self.bounds.size.width, H = self.bounds.size.height;
+    CGFloat bottom = 0;
+    if ([self respondsToSelector:@selector(safeAreaInsets)]) bottom = self.safeAreaInsets.bottom;
+    _dots.frame = CGRectMake((W - total) / 2, H - bottom - 34, total, d);
+    _dots.hidden = _searching;
+    for (NSInteger i = 0; i < n; i++) {
+        UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(i * (d + gap), 0, d, d)];
+        dot.layer.cornerRadius = d / 2;
+        dot.backgroundColor = M12LibText(i == n - 1 ? 0.95 : 0.35);
+        [_dots addSubview:dot];
+    }
 }
 
 #pragma mark Kartlar
@@ -440,6 +688,8 @@ static void M12Launch(NSString *bid) {
     b.layer.masksToBounds = YES;
     objc_setAssociatedObject(b, kAppKey, a, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [b addTarget:self action:@selector(appTapped:) forControlEvents:UIControlEventTouchUpInside];
+    [b addTarget:self action:@selector(iconDown:) forControlEvents:UIControlEventTouchDown | UIControlEventTouchDragEnter];
+    [b addTarget:self action:@selector(iconUp:) forControlEvents:UIControlEventTouchUpOutside | UIControlEventTouchCancel | UIControlEventTouchDragExit];
     return b;
 }
 
@@ -451,12 +701,12 @@ static void M12Launch(NSString *bid) {
     CGFloat cw = floor((W - 2 * m - gap) / 2.0);
     CGFloat pad = 12;
     CGFloat cell = floor((cw - 3 * pad) / 2.0);
-    CGFloat rowH = cw + 28 + gap;
+    CGFloat rowH = cw + 30 + gap;
 
     if (!_groups.count) {
         UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(m, 40, W - 2 * m, 60)];
-        l.text = @"Uygulama bulunamadı";
-        l.textColor = [UIColor colorWithWhite:1 alpha:0.7];
+        l.text = M12L(@"No apps found");
+        l.textColor = M12LibText(0.7);
         l.textAlignment = NSTextAlignmentCenter;
         [_scroll addSubview:l];
         return;
@@ -472,9 +722,10 @@ static void M12Launch(NSString *bid) {
         card.layer.cornerRadius = 22;
         card.layer.masksToBounds = YES;
         [_scroll addSubview:card];
-        UIVisualEffectView *plate = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleExtraLight]];
+        UIVisualEffect *pe = M12CustomBlur(22, [UIColor whiteColor], gLibLight ? gLibCardTint + 0.25 : gLibCardTint, 1.4, UIBlurEffectStyleExtraLight);
+        UIVisualEffectView *plate = [[UIVisualEffectView alloc] initWithEffect:pe];
         plate.frame = card.bounds;
-        plate.alpha = 0.42;
+        plate.alpha = M12IsCustomBlur(pe) ? 1.0 : 0.42;
         [card addSubview:plate];
 
         UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(cardTapped:)];
@@ -486,7 +737,7 @@ static void M12Launch(NSString *bid) {
             CGRect f = CGRectMake(pad + (j % 2) * (cell + pad), pad + (j / 2) * (cell + pad), cell, cell);
             [card addSubview:[self iconButton:g.apps[j] frame:f]];
         }
-        if (g.apps.count > 4 && ![g.title isEqualToString:@"Öneriler"] && ![g.title isEqualToString:@"Son Eklenenler"]) {   // kalanlar: 2x2 mini ikon kumesi
+        if (g.apps.count > 4 && ![g.title isEqualToString:@"Suggestions"] && ![g.title isEqualToString:@"Recently Added"]) {   // kalanlar: 2x2 mini ikon kumesi
             CGRect cf = CGRectMake(pad + (cell + pad), pad + (cell + pad), cell, cell);
             CGFloat mini = floor((cell - 6) / 2.0);
             for (NSUInteger k = 0; k < 4 && 3 + k < g.apps.count; k++) {
@@ -504,39 +755,104 @@ static void M12Launch(NSString *bid) {
             [card addSubview:hit];
         }
 
-        UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(x + 4, y + cw + 4, cw - 8, 20)];
-        t.text = g.title;
-        t.textColor = [UIColor colorWithWhite:1 alpha:0.9];
+        UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(x + 4, y + cw + 5, cw - 8, 16)];
+        t.text = M12L(g.title);
+        t.textColor = M12LibText(0.85);
         t.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
         t.textAlignment = NSTextAlignmentCenter;
-        t.adjustsFontSizeToFitWidth = YES;
-        t.minimumScaleFactor = 0.8;
+        t.lineBreakMode = NSLineBreakByTruncatingTail;
         [_scroll addSubview:t];
     }
     NSUInteger rows = (_groups.count + 1) / 2;
     _scroll.contentSize = CGSizeMake(W, rows * rowH + 80);
 }
 
+#pragma mark Dokunma + uygulama acma animasyonlari
+
+- (void)iconDown:(UIButton *)b {
+    [UIView animateWithDuration:0.12 delay:0 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState animations:^{
+        b.transform = CGAffineTransformMakeScale(0.9, 0.9);
+        b.alpha = 0.75;
+    } completion:nil];
+}
+
+- (void)iconUp:(UIButton *)b {
+    [UIView animateWithDuration:0.4 delay:0 usingSpringWithDamping:0.55 initialSpringVelocity:0.6 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState animations:^{
+        b.transform = CGAffineTransformIdentity;
+        b.alpha = 1.0;
+    } completion:nil];
+}
+
 - (void)appTapped:(UIButton *)b {
     M12LibApp *a = objc_getAssociatedObject(b, kAppKey);
     if (!a) return;
+    [self launchApp:a fromView:b];
+}
+
+// iOS gibi: ikon, tikladigin yerden uygulama penceresi olarak buyuyup ekrani kaplar; koseler yuvarlaktan keskine doner,
+// kitaplik geriye dogru buyuyup solar, sonra uygulama gorunur.
+- (void)launchApp:(M12LibApp *)a fromView:(UIView *)src {
+    if (gLib != self) return;   // zaten kapaniyor
     M12Launch(a.bid);
-    [M12Library closeIfOpen];
+    gLib = nil;
+    gInteractive = NO;
+    [self endEditing:YES];
+
+    CGFloat W = self.bounds.size.width, H = self.bounds.size.height;
+    CGRect r = (src && src.superview) ? [src.superview convertRect:src.frame toView:self]
+                                      : CGRectMake(W / 2 - 30, H / 2 - 30, 60, 60);
+    UIView *card = [[UIView alloc] initWithFrame:r];
+    card.backgroundColor = M12AvgColor(a.icon);
+    card.layer.masksToBounds = YES;
+    CGFloat startR = r.size.width * 0.225;
+    card.layer.cornerRadius = 0;
+    CABasicAnimation *cr = [CABasicAnimation animationWithKeyPath:@"cornerRadius"];
+    cr.fromValue = @(startR);
+    cr.toValue = @(0);
+    cr.duration = 0.42;
+    cr.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.2 :0.8 :0.2 :1.0];
+    [card.layer addAnimation:cr forKey:@"cr"];
+    UIImageView *iv = [[UIImageView alloc] initWithImage:a.icon];
+    iv.frame = card.bounds;
+    iv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [card addSubview:iv];
+    [self addSubview:card];
+
+    UIVisualEffectView *bd = gBackdrop;
+    gBackdrop = nil;
+    [UIView animateWithDuration:0.45 delay:0 usingSpringWithDamping:1.0 initialSpringVelocity:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+        card.frame = self.bounds;
+        self->_scroll.transform = CGAffineTransformMakeScale(1.14, 1.14);
+        self->_scroll.alpha = 0;
+        self->_search.alpha = 0;
+        self->_dots.alpha = 0;
+    } completion:nil];
+    [UIView animateWithDuration:0.22 delay:0.04 options:UIViewAnimationOptionCurveEaseIn animations:^{
+        iv.alpha = 0;
+    } completion:nil];
+    [UIView animateWithDuration:0.25 delay:0.32 options:UIViewAnimationOptionCurveEaseOut animations:^{
+        self.alpha = 0;
+        bd.alpha = 0;
+    } completion:^(BOOL f) {
+        [self removeFromSuperview];
+        [bd removeFromSuperview];
+        M12RestoreHome(NO);
+    }];
 }
 
 - (void)cardTapped:(UITapGestureRecognizer *)g {
     M12LibGroup *grp = objc_getAssociatedObject(g.view, kGroupKey);
-    if (grp) [self showPopup:grp];
+    if (grp) [self showPopup:grp fromView:g.view];
 }
 
 - (void)clusterTapped:(UITapGestureRecognizer *)g {
     M12LibGroup *grp = objc_getAssociatedObject(g.view, kGroupKey);
-    if (grp) [self showPopup:grp];
+    if (grp) [self showPopup:grp fromView:g.view];
 }
 
-#pragma mark Kategori popup'i
+#pragma mark Kategori popup'i (kartin icinden buyuyerek acilir)
 
-- (void)showPopup:(M12LibGroup *)g {
+- (void)showPopup:(M12LibGroup *)g fromView:(UIView *)src {
     [_popup removeFromSuperview];
     CGFloat W = self.bounds.size.width, H = self.bounds.size.height;
     UIView *shade = [[UIView alloc] initWithFrame:self.bounds];
@@ -553,60 +869,99 @@ static void M12Launch(NSString *bid) {
     NSInteger rows = (g.apps.count + cols - 1) / cols;
     CGFloat contentH = 56 + rows * (itemH + gap) + gap;
     CGFloat ch = MIN(contentH, H - 140);
-    UIVisualEffectView *card = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
+    UIVisualEffectView *card = [[UIVisualEffectView alloc] initWithEffect:M12CustomBlur(30, [UIColor whiteColor], gLibLight ? 0.45 : 0.16, 1.5, UIBlurEffectStyleDark)];
     card.frame = CGRectMake(20, (H - ch) / 2, cw, ch);
-    card.layer.cornerRadius = 28;
+    card.layer.cornerRadius = 32;
     card.layer.masksToBounds = YES;
-    card.contentView.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.5];
     [shade addSubview:card];
+    _popupCard = card;
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(20, 14, cw - 40, 28)];
-    t.text = g.title;
-    t.textColor = [UIColor whiteColor];
+    t.text = M12L(g.title);
+    t.textColor = M12LibText(1.0);
     t.font = [UIFont systemFontOfSize:19 weight:UIFontWeightBold];
     [card.contentView addSubview:t];
 
     UIScrollView *sv = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 52, cw, ch - 52)];
     sv.contentSize = CGSizeMake(cw, rows * (itemH + gap) + gap);
     [card.contentView addSubview:sv];
+    NSMutableArray<UIView *> *items = [NSMutableArray array];
     for (NSUInteger i = 0; i < g.apps.count; i++) {
         M12LibApp *a = g.apps[i];
         CGFloat x = gap + (i % cols) * (icon + gap), y = gap + (i / cols) * (itemH + gap);
-        [sv addSubview:[self iconButton:a frame:CGRectMake(x, y, icon, icon)]];
+        UIButton *ib = [self iconButton:a frame:CGRectMake(x, y, icon, icon)];
+        [sv addSubview:ib];
         UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(x - 6, y + icon + 3, icon + 12, 16)];
         l.text = a.name;
-        l.textColor = [UIColor colorWithWhite:1 alpha:0.9];
+        l.textColor = M12LibText(0.92);
         l.font = [UIFont systemFontOfSize:11];
         l.textAlignment = NSTextAlignmentCenter;
         l.adjustsFontSizeToFitWidth = YES;
         l.minimumScaleFactor = 0.7;
         [sv addSubview:l];
+        ib.alpha = 0; l.alpha = 0;
+        ib.transform = CGAffineTransformMakeScale(0.5, 0.5);
+        [items addObject:ib]; [items addObject:l];
     }
-    card.transform = CGAffineTransformMakeScale(0.9, 0.9);
-    card.alpha = 0;
-    [UIView animateWithDuration:0.3 delay:0 usingSpringWithDamping:0.85 initialSpringVelocity:0.2 options:0 animations:^{
+
+    CGRect sr = (src && src.superview) ? [src.superview convertRect:src.frame toView:self] : CGRectMake(W / 2 - 40, H / 2 - 40, 80, 80);
+    _popupSrc = sr;
+    card.transform = M12FromRect(sr, card);
+    card.alpha = 0.2;
+    [UIView animateWithDuration:0.45 delay:0 usingSpringWithDamping:0.86 initialSpringVelocity:0.3 options:0 animations:^{
         card.transform = CGAffineTransformIdentity;
         card.alpha = 1;
-        shade.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+        shade.backgroundColor = [UIColor colorWithWhite:0 alpha:0.10];
     } completion:nil];
+    for (NSUInteger i = 0; i < items.count; i += 2) {
+        UIView *ib = items[i], *lab = items[i + 1];
+        NSTimeInterval d = 0.06 + 0.018 * (i / 2);
+        [UIView animateWithDuration:0.4 delay:d usingSpringWithDamping:0.7 initialSpringVelocity:0.5 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+            ib.alpha = 1; ib.transform = CGAffineTransformIdentity; lab.alpha = 1;
+        } completion:nil];
+    }
 }
 
 - (void)dismissPopup {
     UIView *p = _popup;
+    UIView *card = _popupCard;
     _popup = nil;
-    [UIView animateWithDuration:0.2 animations:^{ p.alpha = 0; } completion:^(BOOL f) { [p removeFromSuperview]; }];
+    _popupCard = nil;
+    if (!p) return;
+    CGAffineTransform back = card ? M12FromRect(_popupSrc, card) : CGAffineTransformIdentity;
+    [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
+        card.transform = back;
+        card.alpha = 0;
+        p.backgroundColor = [UIColor colorWithWhite:0 alpha:0];
+    } completion:^(BOOL f) { [p removeFromSuperview]; }];
 }
 
 #pragma mark Arama
 
+// iOS 14: kitapligi asagi cekince alfabetik liste acilir
+- (void)scrollViewDidEndDragging:(UIScrollView *)sv willDecelerate:(BOOL)decel {
+    if (sv == _scroll && sv.contentOffset.y < -70 && !_searching) [_search becomeFirstResponder];
+}
+
 - (void)textFieldDidBeginEditing:(UITextField *)tf {
+    if (_searching) return;
     _searching = YES;
     _search.textAlignment = NSTextAlignmentLeft;
     _cancel.hidden = NO;
-    _scroll.hidden = YES;
+    _cancel.alpha = 0;
     _table.hidden = NO;
+    _table.alpha = 0;
+    [self updatePlaceholder];
     [self searchChanged];
-    [UIView animateWithDuration:0.2 animations:^{ [self layoutSubviews]; }];
+    [self setNeedsLayout];
+    [UIView animateWithDuration:0.26 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+        [self layoutIfNeeded];
+        self->_scroll.alpha = 0;
+        self->_table.alpha = 1;
+        self->_cancel.alpha = 1;
+        self->_hint.alpha = 0;
+        self->_dots.alpha = 0;
+    } completion:^(BOOL f) { if (self->_searching) self->_scroll.hidden = YES; }];
 }
 
 - (void)cancelSearch {
@@ -614,10 +969,19 @@ static void M12Launch(NSString *bid) {
     [_search resignFirstResponder];
     _searching = NO;
     _search.textAlignment = NSTextAlignmentCenter;
-    _cancel.hidden = YES;
-    _table.hidden = YES;
     _scroll.hidden = NO;
-    [UIView animateWithDuration:0.2 animations:^{ [self layoutSubviews]; }];
+    [self updatePlaceholder];
+    [self setNeedsLayout];
+    [UIView animateWithDuration:0.26 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+        [self layoutIfNeeded];
+        self->_scroll.alpha = 1;
+        self->_table.alpha = 0;
+        self->_cancel.alpha = 0;
+        self->_hint.alpha = 1;
+        self->_dots.alpha = 1;
+    } completion:^(BOOL f) {
+        if (!self->_searching) { self->_table.hidden = YES; self->_cancel.hidden = YES; }
+    }];
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField *)tf {
@@ -678,7 +1042,7 @@ static NSString *M12Letter(NSString *name) {
     UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, tv.bounds.size.width, 28)];
     UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(20, 0, 100, 28)];
     l.text = _letters[s];
-    l.textColor = [UIColor colorWithWhite:1 alpha:0.7];
+    l.textColor = M12LibText(0.7);
     l.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     [v addSubview:l];
     return v;
@@ -697,8 +1061,8 @@ static NSString *M12Letter(NSString *name) {
 
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     M12LibApp *a = _sections[ip.section][ip.row];
-    M12Launch(a.bid);
-    [M12Library closeIfOpen];
+    M12LibCell *c = (M12LibCell *)[tv cellForRowAtIndexPath:ip];
+    [self launchApp:a fromView:c.iconView];
 }
 
 #pragma mark Saga kaydirinca kapat
@@ -713,6 +1077,9 @@ static NSString *M12Letter(NSString *name) {
     CGFloat dx = MAX([g translationInView:self].x, 0);
     if (g.state == UIGestureRecognizerStateChanged) {
         self.transform = CGAffineTransformMakeTranslation(dx, 0);
+        CGFloat prog = 1 - MIN(dx / MAX(self.bounds.size.width, 1), 1);
+        M12SetHomeProgress(prog);
+        M12SetBackdropAlpha(prog);
     } else if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) {
         CGFloat vx = [g velocityInView:self].x;
         if (dx > 90 || vx > 800) {
@@ -721,6 +1088,7 @@ static NSString *M12Letter(NSString *name) {
         } else {
             [UIView animateWithDuration:0.3 delay:0 usingSpringWithDamping:0.85 initialSpringVelocity:0.2 options:0 animations:^{
                 self.transform = CGAffineTransformIdentity;
+                M12SetHomeProgress(1); M12SetBackdropAlpha(1);
             } completion:nil];
         }
     }
@@ -753,7 +1121,7 @@ static UIScrollView *M12FindIconScroll(UIView *root, int depth) {
 
 @interface M12LibGate : NSObject <UIGestureRecognizerDelegate>
 + (instancetype)shared;
-- (void)edge:(UIScreenEdgePanGestureRecognizer *)g;
+- (void)edge:(UIPanGestureRecognizer *)g;
 @end
 
 @implementation M12LibGate
@@ -770,6 +1138,16 @@ static UIScrollView *M12FindIconScroll(UIView *root, int depth) {
     SEL fm = NSSelectorFromString(@"_accessibilityFrontMostApplication");   // uygulama aciksa ana ekranda degiliz
     UIApplication *app = [UIApplication sharedApplication];
     if ([app respondsToSelector:fm] && ((id (*)(id, SEL))objc_msgSend)(app, fm)) return NO;
+    if ([gr isKindOfClass:[UIPanGestureRecognizer class]]) {   // yatay, sola dogru bir kaydirma olmali
+        CGPoint v = [(UIPanGestureRecognizer *)gr velocityInView:w];
+        if (v.x >= 0 || fabs(v.x) < fabs(v.y) * 1.2) return NO;
+    }
+    Class icC = NSClassFromString(@"SBIconController");
+    id ic = (icC && [icC respondsToSelector:@selector(sharedInstance)]) ? ((id (*)(id, SEL))objc_msgSend)(icC, @selector(sharedInstance)) : nil;
+    for (NSString *sn in @[@"isEditing", @"hasOpenFolder"]) {   // ikon duzenleme / acik klasor varken karisma
+        SEL sel = NSSelectorFromString(sn);
+        if (ic && [ic respondsToSelector:sel] && ((BOOL (*)(id, SEL))objc_msgSend)(ic, sel)) return NO;
+    }
     UIScrollView *sv = M12FindIconScroll(w, 0);   // yalnizca son ana ekran sayfasindayken
     if (sv && sv.contentOffset.x < sv.contentSize.width - sv.bounds.size.width - 8) return NO;
     return YES;
@@ -779,9 +1157,29 @@ static UIScrollView *M12FindIconScroll(UIView *root, int depth) {
     return YES;
 }
 
-- (void)edge:(UIScreenEdgePanGestureRecognizer *)g {
-    if (g.state != UIGestureRecognizerStateChanged || [M12Library isOpen]) return;
-    if ([g translationInView:g.view].x < -45) [M12Library presentInWindow:(UIWindow *)g.view];
+- (void)edge:(UIPanGestureRecognizer *)g {
+    UIWindow *w = (UIWindow *)g.view;
+    if (![w isKindOfClass:[UIWindow class]]) return;
+    CGFloat W = MAX(w.bounds.size.width, 1);
+    CGFloat dx = [g translationInView:w].x;      // sola kaydirinca negatif
+    switch (g.state) {
+        case UIGestureRecognizerStateBegan:
+            [M12Library beginInteractiveInWindow:w];
+            break;
+        case UIGestureRecognizerStateChanged:
+            [M12Library updateInteractive:(-dx / W)];
+            break;
+        case UIGestureRecognizerStateEnded: {
+            CGFloat vx = [g velocityInView:w].x;
+            [M12Library endInteractive:(-dx > W * 0.3 || vx < -600)];
+            break;
+        }
+        case UIGestureRecognizerStateCancelled:
+        case UIGestureRecognizerStateFailed:
+            [M12Library endInteractive:NO];
+            break;
+        default: break;
+    }
 }
 @end
 
@@ -795,21 +1193,21 @@ static void M12LibTryInstall(int tries) {
     UIWindow *w = v.window;
     if (!w) {
         if (tries < 60) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ M12LibTryInstall(tries + 1); });
-        else NSLog(@"[Modern1216] Uygulama Kitapligi: ana ekran penceresi bulunamadi");
+        else NSLog(@"[Modern1218] Uygulama Kitapligi: ana ekran penceresi bulunamadi");
         return;
     }
     if (objc_getAssociatedObject(w, kEdgeKey)) return;
-    UIScreenEdgePanGestureRecognizer *g = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:[M12LibGate shared] action:@selector(edge:)];
-    g.edges = UIRectEdgeRight;
+    UIPanGestureRecognizer *g = [[UIPanGestureRecognizer alloc] initWithTarget:[M12LibGate shared] action:@selector(edge:)];
+    g.maximumNumberOfTouches = 1;
     g.cancelsTouchesInView = NO;
     g.delegate = [M12LibGate shared];
     [w addGestureRecognizer:g];
     objc_setAssociatedObject(w, kEdgeKey, g, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    NSLog(@"[Modern1216] Uygulama Kitapligi hareketi kuruldu: %@", NSStringFromClass([w class]));
+    NSLog(@"[Modern1218] Uygulama Kitapligi hareketi kuruldu: %@", NSStringFromClass([w class]));
 }
 
 void M12LibraryStart(void) {
-    CFPropertyListRef v = CFPreferencesCopyAppValue(CFSTR("appLibrary"), CFSTR("com.4nn0y3dd.modern1216"));
+    CFPropertyListRef v = CFPreferencesCopyAppValue(CFSTR("appLibrary"), CFSTR("com.4nn0y3dd.modern1218"));
     BOOL on = YES;
     if (v) {
         if (CFGetTypeID(v) == CFBooleanGetTypeID()) on = CFBooleanGetValue(v);

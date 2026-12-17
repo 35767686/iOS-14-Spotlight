@@ -1,4 +1,4 @@
-// Modern1216 - yapimci: 4nn0y3dd
+// Modern1218 - yapimci: 4nn0y3dd
 // iOS 16 tarzi kilit ekrani widget'lari (saat altinda sira + tarih satirinda satir ici widget)
 
 #import <UIKit/UIKit.h>

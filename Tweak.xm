@@ -1,4 +1,4 @@
-// Modern1216 - yapimci: 4nn0y3dd
+// Modern1218 - yapimci: 4nn0y3dd
 // 1) Spotlight bounce efekti (kaydirirken + birakinca)
 // 2) iOS 16 tarzi kilit ekrani: saat ozellestirmesi, tarih ustte, satir ici widget,
 //    saat altinda widget sirasi, kilit ekraninda uzun basarak duzenleme
@@ -16,8 +16,8 @@
 #import "M12Widgets.h"
 #import "M12Library.h"
 
-static NSString *const kPrefsDomain = @"com.4nn0y3dd.modern1216";
-static CFStringRef const kPrefsNotif = CFSTR("com.4nn0y3dd.modern1216/prefschanged");
+static NSString *const kPrefsDomain = @"com.4nn0y3dd.modern1218";
+static CFStringRef const kPrefsNotif = CFSTR("com.4nn0y3dd.modern1218/prefschanged");
 
 #pragma mark - Ayar degiskenleri
 
@@ -168,6 +168,7 @@ static void PrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, cons
 // sonuclar, Vazgec dugmesi) ekranin ortasina dogru kuculur ve boyutu asla 1.0'i gecmez.
 
 static NSString *const kBounceKey = @"m12bounce";
+static CGFloat gCurScale = 1.0;
 
 static NSArray<UIView *> *SpotlightTargets(void) {
     UIView *root = gSearchVC.view;
@@ -186,52 +187,43 @@ static NSArray<UIView *> *SpotlightTargets(void) {
     return out.count ? out : @[root];
 }
 
-// "s" boyutunu, ust view'in merkezine gore uygulayan transform
-static CATransform3D ScaleAbout(UIView *v, CGFloat s) {
-    UIView *parent = v.superview;
-    CATransform3D t = CATransform3DIdentity;
-    if (!parent || v == gSearchVC.view) {          // yedek: tum view kendi merkezinden
-        t.m11 = s; t.m22 = s;
-        return t;
-    }
-    CGPoint c = CGPointMake(CGRectGetMidX(parent.bounds), CGRectGetMidY(parent.bounds));
-    CGPoint q = v.center;
-    t.m11 = s; t.m22 = s;
-    t.m41 = (s - 1.0) * (q.x - c.x);
-    t.m42 = (s - 1.0) * (q.y - c.y);
-    return t;
-}
+static NSValue *ScaleVal(CGFloat s) { return [NSValue valueWithCATransform3D:CATransform3DMakeScale(s, s, 1)]; }
 
+// ONEMLI: Spotlight'in kendi transform'unu (layer.transform) ASLA degistirmiyoruz. Onceki surumler onu sifirlayinca
+// Spotlight'in kendi konumu bozuluyor ve her acilista biraz daha asagi iniyordu. Efekt, modelden bagimsiz
+// "toplamali" (additive) animasyonlarla uygulanir; animasyon silinince geriye hicbir iz kalmaz.
 static void SetScale(CGFloat s) {
+    gCurScale = s;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     for (UIView *v in SpotlightTargets()) {
         [v.layer removeAnimationForKey:kBounceKey];
-        v.layer.transform = ScaleAbout(v, s);
+        CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"transform"];
+        a.fromValue = ScaleVal(s);
+        a.toValue = ScaleVal(s);
+        a.additive = YES;
+        a.duration = 1000;
+        a.removedOnCompletion = NO;
+        a.fillMode = kCAFillModeBoth;
+        [v.layer addAnimation:a forKey:kBounceKey];
     }
     [CATransaction commit];
 }
 
 static void CancelSpring(void) {
     for (UIView *v in SpotlightTargets()) [v.layer removeAnimationForKey:kBounceKey];
+    gCurScale = 1.0;
 }
 
-// Bounce: boyut ASLA 1.0'in uzerine cikmaz.
-// Normal boyuta ulasir, biraz kuculur, tekrar ulasir... (top ziplamasi gibi)
+// Gercek yay fizigi: tek, kucuk tasma ve yumusak yerlesme (top gibi seken yok). Boyut 1.0'i gecmez.
 static void SpringToIdentity(void) {
     gLastBounce = CACurrentMediaTime();
     NSArray<UIView *> *targets = SpotlightTargets();
     if (!targets.count) return;
-
-    CGFloat cur = targets.firstObject.layer.transform.m11;
-    cur = MIN(MAX(cur, 0.5), 1.0);
-
-    // Gercek yay fizigi (CASpringAnimation): tek, kucuk tasma ve yumusak yerlesme; top gibi salinim yok.
-    // Ayardaki "damping" 0.1..1 -> sonum orani 0.55..0.82
+    CGFloat cur = MIN(MAX(gCurScale, 0.5), 1.0);
     double zeta = 0.52 + 0.3 * MIN(MAX(gDamping, 0.1), 1.0);
     double stiffness = 280.0;
     double damping = 2.0 * zeta * sqrt(stiffness);
-
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     for (UIView *v in targets) {
@@ -240,14 +232,15 @@ static void SpringToIdentity(void) {
         anim.stiffness = stiffness;
         anim.damping = damping;
         anim.initialVelocity = 0.0;
-        anim.fromValue = [NSValue valueWithCATransform3D:ScaleAbout(v, cur)];
-        anim.toValue = [NSValue valueWithCATransform3D:CATransform3DIdentity];
+        anim.fromValue = ScaleVal(cur);
+        anim.toValue = ScaleVal(1.0);
+        anim.additive = YES;
         anim.duration = anim.settlingDuration;
-        v.layer.transform = CATransform3DIdentity;     // model: normal boyut
         [v.layer removeAnimationForKey:kBounceKey];
         [v.layer addAnimation:anim forKey:kBounceKey];
     }
     [CATransaction commit];
+    gCurScale = 1.0;
 }
 
 // Yedek: kucuk baslayip yaylanarak buyu
@@ -264,7 +257,6 @@ static void SpotlightPull(double percent) {
     if (!gEnabled || !gSearchVC.view) return;
     gLastGesture = CACurrentMediaTime();
     CGFloat p = MIN(MAX(percent, 0.0), 1.0);
-    // Kaydirirken yarim yola kadar buyur, kalani birakinca yaylanir
     SetScale(gScale + (1.0 - gScale) * 0.5 * p);
 }
 
@@ -274,20 +266,20 @@ static void SpotlightComplete(BOOL showing) {
     if (showing && gBounceRelease) {
         SpringToIdentity();
     } else {   // yaylanma yok: sadece yumusakca normal boyuta don
-        NSArray<UIView *> *targets = SpotlightTargets();
-        CGFloat cur = targets.firstObject.layer.transform.m11;
+        CGFloat cur = MIN(MAX(gCurScale, 0.5), 1.0);
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
-        for (UIView *v in targets) {
+        for (UIView *v in SpotlightTargets()) {
             [v.layer removeAnimationForKey:kBounceKey];
-            v.layer.transform = CATransform3DIdentity;
             CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"transform"];
-            a.fromValue = [NSValue valueWithCATransform3D:ScaleAbout(v, MIN(MAX(cur, 0.5), 1.0))];
-            a.toValue = [NSValue valueWithCATransform3D:CATransform3DIdentity];
+            a.fromValue = ScaleVal(cur);
+            a.toValue = ScaleVal(1.0);
+            a.additive = YES;
             a.duration = 0.2;
             [v.layer addAnimation:a forKey:kBounceKey];
         }
         [CATransaction commit];
+        gCurScale = 1.0;
     }
 }
 
@@ -341,21 +333,21 @@ static void HookGestureMethods(void) {
                 if (orig) {
                     gOrigChanged[NSStringFromClass(cls)] = [NSValue valueWithPointer:(void *)orig];
                     gGestureHooked = YES;
-                    NSLog(@"[Modern1216] changedPercentComplete hook: %s", class_getName(cls));
+                    NSLog(@"[Modern1218] changedPercentComplete hook: %s", class_getName(cls));
                 }
             } else if (s == selD && strchr(enc, 'B')) {
                 IMP orig = NULL;
                 MSHookMessageEx(cls, s, (IMP)Hook_completed, &orig);
                 if (orig) {
                     gOrigCompleted[NSStringFromClass(cls)] = [NSValue valueWithPointer:(void *)orig];
-                    NSLog(@"[Modern1216] completedShowing hook: %s", class_getName(cls));
+                    NSLog(@"[Modern1218] completedShowing hook: %s", class_getName(cls));
                 }
             }
         }
         if (ms) free(ms);
     }
     if (classes) free(classes);
-    if (!gGestureHooked) NSLog(@"[Modern1216] UYARI: changedPercentComplete metodu bulunamadi");
+    if (!gGestureHooked) NSLog(@"[Modern1218] UYARI: changedPercentComplete metodu bulunamadi");
 }
 
 #pragma mark - Spotlight hook'lari
@@ -367,18 +359,15 @@ static BOOL IsSpotlightVC(UIViewController *vc) {
            [n isEqualToString:@"SPUISearchViewController"];
 }
 
-// Spotlight'taki tum transform / animasyon kalintilarini sil
+// Sadece KENDI animasyonlarimizi sil (Spotlight'in kendi transform'una dokunma)
 static void ResetSpotlightTransforms(void) {
     UIView *root = gSearchVC.view;
+    gCurScale = 1.0;
     if (!root) return;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    root.layer.transform = CATransform3DIdentity;
     [root.layer removeAnimationForKey:kBounceKey];
-    for (UIView *v in root.subviews) {
-        v.layer.transform = CATransform3DIdentity;
-        [v.layer removeAnimationForKey:kBounceKey];
-    }
+    for (UIView *v in root.subviews) [v.layer removeAnimationForKey:kBounceKey];
     [CATransaction commit];
 }
 
@@ -436,7 +425,7 @@ static void RoundSpotlightField(UIViewController *vc) {
         if (!gBounceRelease) return;   // yaylanma kapali
         if (gGestureHooked) return;    // kaydirma hook'u calisiyor: yedek bounce gereksiz (Spotlight'in asagi kaymasina yol aciyordu)
         if (CACurrentMediaTime() - gLastGesture < 2.0) return;
-        NSLog(@"[Modern1216] fallback viewDidAppear: %@", NSStringFromClass([self class]));
+        NSLog(@"[Modern1218] fallback viewDidAppear: %@", NSStringFromClass([self class]));
         BounceFromSmall();
     }
 }
@@ -514,7 +503,7 @@ static UIColor *ClockTint(void) {
 #pragma mark - Ozel fontlar (SF Pro Rounded, New York vb.)
 
 static NSMutableArray<NSString *> *gCustomFontNames;
-static NSString *const kFontDir = @"/Library/Modern1216/Fonts";
+static NSString *const kFontDir = @"/Library/Modern1218/Fonts";
 
 // Klasordeki .otf/.ttf/.ttc dosyalarini SpringBoard icin kaydet
 static void RegisterCustomFonts(void) {
@@ -538,7 +527,7 @@ static void RegisterCustomFonts(void) {
             CFRelease(descs);
         }
     }
-    NSLog(@"[Modern1216] ozel fontlar: %@", gCustomFontNames);
+    NSLog(@"[Modern1218] ozel fontlar: %@", gCustomFontNames);
 }
 
 static CGFloat WeightScoreFromName(NSString *name) {
@@ -672,7 +661,7 @@ static void ApplyColor(id label, UIColor *color) {
         did = YES;
     } else {
         static BOOL logged;
-        if (!logged) { logged = YES; NSLog(@"[Modern1216] %@ setTextColor: desteklemiyor; tintColor ile deneniyor", NSStringFromClass([label class])); }
+        if (!logged) { logged = YES; NSLog(@"[Modern1218] %@ setTextColor: desteklemiyor; tintColor ile deneniyor", NSStringFromClass([label class])); }
     }
     // Legibility etiketleri metni sablon gorsel olarak cizebilir: tintColor da ayni renge cekilir
     if ([label isKindOfClass:[UIView class]]) {
@@ -763,7 +752,7 @@ static void ApplyClockStyle(UIView *dateView) {
             }
         }
     }
-    if (changed) NSLog(@"[Modern1216] saat stili uygulandi: %@ %.0f", target.fontName, target.pointSize);
+    if (changed) NSLog(@"[Modern1218] saat stili uygulandi: %@ %.0f", target.fontName, target.pointSize);
 }
 
 #pragma mark - Tarih satiri + satir ici widget
@@ -866,7 +855,7 @@ static void ApplyHints(UIView *dateView, CGFloat total) {
             if (gListView && [h isDescendantOfView:gListView]) continue;   // liste ile zaten kayiyor
             [gHints addObject:h];
         }
-        if (found.count) NSLog(@"[Modern1216] ipucu view'lari: %lu", (unsigned long)found.count);
+        if (found.count) NSLog(@"[Modern1218] ipucu view'lari: %lu", (unsigned long)found.count);
     }
     CGAffineTransform want = CGAffineTransformMakeTranslation(0, total);
     for (UIView *h in gHints) {
@@ -891,7 +880,7 @@ static void DumpTree(UIView *v, int depth, int maxDepth, int *budget) {
     (*budget)--;
     NSMutableString *ind = [NSMutableString string];
     for (int i = 0; i < depth; i++) [ind appendString:@"  "];
-    NSLog(@"[Modern1216] agac %@%@ %@%@", ind, NSStringFromClass([v class]), NSStringFromCGRect(v.frame), v.hidden ? @" (gizli)" : @"");
+    NSLog(@"[Modern1218] agac %@%@ %@%@", ind, NSStringFromClass([v class]), NSStringFromCGRect(v.frame), v.hidden ? @" (gizli)" : @"");
     for (UIView *s in v.subviews) DumpTree(s, depth + 1, maxDepth, budget);
 }
 
@@ -960,12 +949,12 @@ static void ShiftList(UIView *dateView, CGFloat shift) {
         gListSearchAt = now;
         lv = FindListView(dateView.window, dateView, 0);
         if (!lv) {
-            NSLog(@"[Modern1216] bildirim listesi bulunamadi");
+            NSLog(@"[Modern1218] bildirim listesi bulunamadi");
             static BOOL dumped;
             if (!dumped) { dumped = YES; int budget = 160; DumpTree(dateView.window, 0, 7, &budget); }
             return;
         }
-        NSLog(@"[Modern1216] bildirim listesi: %@ %@", NSStringFromClass([lv class]), NSStringFromCGRect(lv.frame));
+        NSLog(@"[Modern1218] bildirim listesi: %@ %@", NSStringFromClass([lv class]), NSStringFromCGRect(lv.frame));
         gListView = lv;
     }
 
@@ -988,13 +977,13 @@ static void ShiftList(UIView *dateView, CGFloat shift) {
                 if (want > total) total = MIN(floor(want), H * 0.8);
                 if (fabs(total - gLastLogTotal) > 1) {
                     gLastLogTotal = total;
-                    NSLog(@"[Modern1216] alta yasla: yazi=%d altSinir=%.0f ekran=%.0f kaydirma=%.0f", n, base, H, total);
+                    NSLog(@"[Modern1218] alta yasla: yazi=%d altSinir=%.0f ekran=%.0f kaydirma=%.0f", n, base, H, total);
                 }
             } else {
                 static BOOL dumped2;
                 if (!dumped2) {
                     dumped2 = YES;
-                    NSLog(@"[Modern1216] alta yasla: listede gorunen yazi yok (bildirim yok ya da yazilar UILabel degil)");
+                    NSLog(@"[Modern1218] alta yasla: listede gorunen yazi yok (bildirim yok ya da yazilar UILabel degil)");
                     int budget = 80; DumpTree(lv, 0, 6, &budget);
                 }
             }
@@ -1235,7 +1224,7 @@ static void StartWeightAnimAfter(double delay) {
     BOOL pulse = (to <= -0.45);
     double from = pulse ? to : (gWasAODClock ? (double)UIFontWeightThin : (double)UIFontWeightUltraLight);
     gWasAODClock = NO;
-    NSLog(@"[Modern1216] kalinlik animasyonu: %.2f -> %.2f (%@, gecikme %.2f)", from, to, pulse ? @"nefes" : @"kalinlasma", delay);
+    NSLog(@"[Modern1218] kalinlik animasyonu: %.2f -> %.2f (%@, gecikme %.2f)", from, to, pulse ? @"nefes" : @"kalinlasma", delay);
     RunWeightAnim(from, to, delay, 0.5, pulse);
 }
 
@@ -1271,7 +1260,7 @@ static void EnterAODClock(void) {
     UIView *d = gDateView;
     if (!d) return;
     double from = WeightFor(gClockWeight), to = UIFontWeightThin;
-    NSLog(@"[Modern1216] AOD saat stili: ince + beyaz (%.2f -> %.2f)", from, to);
+    NSLog(@"[Modern1218] AOD saat stili: ince + beyaz (%.2f -> %.2f)", from, to);
     if (!gClockWeightAnim || from <= to + 0.02) { ApplyClockStyle(d); [d setNeedsLayout]; return; }
     RunWeightAnim(from, to, 0.0, 0.45, NO);
 }
@@ -1336,7 +1325,7 @@ static void AODHide(void) {
 // Sure dolunca: AOD'u kapat ve ekrani gercekten karart
 static void AODExpire(void) {
     if (!gAODShown) return;
-    NSLog(@"[Modern1216] AOD suresi doldu");
+    NSLog(@"[Modern1218] AOD suresi doldu");
     gAODExpired = YES;
     AODHide();
     Class bcc = objc_getClass("SBBacklightController");
@@ -1391,7 +1380,7 @@ static void AODShow(void) {
     gAODWindow.hidden = NO;
     [gAODTimer invalidate];
     gAODTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *t) { AODTick(); }];
-    NSLog(@"[Modern1216] AOD acildi");
+    NSLog(@"[Modern1218] AOD acildi");
 }
 
 static void AODWake(void) {   // ekran gercekten acildi
@@ -1416,10 +1405,10 @@ static void AODUnlockAttempt(void) {
     }
     SEL u = @selector(unlockUIFromSource:withOptions:);
     if ([mgr respondsToSelector:u]) {
-        NSLog(@"[Modern1216] AOD: ana tus -> unlockUIFromSource");
+        NSLog(@"[Modern1218] AOD: ana tus -> unlockUIFromSource");
         ((void (*)(id, SEL, int, id))objc_msgSend)(mgr, u, 6, nil);
     } else {
-        NSLog(@"[Modern1216] AOD: unlockUIFromSource:withOptions: bulunamadi");
+        NSLog(@"[Modern1218] AOD: unlockUIFromSource:withOptions: bulunamadi");
     }
 }
 
@@ -1441,7 +1430,7 @@ static void HomeDownHook(id self, SEL _cmd, intptr_t a, intptr_t b, intptr_t c) 
 static void InitHomeHook(void) {
     gHomeOrigs = [NSMutableDictionary dictionary];
     Class cls = objc_getClass("SBHomeHardwareButton");
-    if (!cls) { NSLog(@"[Modern1216] SBHomeHardwareButton bulunamadi (AOD'dan ana tusla sifre ekrani calismaz)"); return; }
+    if (!cls) { NSLog(@"[Modern1218] SBHomeHardwareButton bulunamadi (AOD'dan ana tusla sifre ekrani calismaz)"); return; }
     unsigned int mc = 0;
     Method *ms = class_copyMethodList(cls, &mc);
     int hooked = 0;
@@ -1456,11 +1445,11 @@ static void InitHomeHook(void) {
         if (orig) {
             gHomeOrigs[[NSString stringWithFormat:@"%s|%s", class_getName(cls), nm]] = [NSValue valueWithPointer:(void *)orig];
             hooked++;
-            NSLog(@"[Modern1216] ana tus hook: %s", nm);
+            NSLog(@"[Modern1218] ana tus hook: %s", nm);
         }
     }
     if (ms) free(ms);
-    if (!hooked) NSLog(@"[Modern1216] ana tus metodu bulunamadi");
+    if (!hooked) NSLog(@"[Modern1218] ana tus metodu bulunamadi");
 }
 
 // Ekran sonerken tamamen kapatmak yerine cok dusuk parlakliga cek ve sadece saati goster
@@ -1517,7 +1506,7 @@ static void InitAOD(void) {
     notify_register_dispatch("com.apple.springboard.hasBlankedScreen", &gBlankTok, dispatch_get_main_queue(), ^(int t) {
         uint64_t st = 0;
         notify_get_state(t, &st);
-        NSLog(@"[Modern1216] hasBlankedScreen=%llu", st);
+        NSLog(@"[Modern1218] hasBlankedScreen=%llu", st);
         if (st != 0) { gSawBlank = YES; EnterAODClock(); }
         else { LeaveAODClock(); AODWake(); StartWeightAnimAfter(0.12); }
     });
@@ -1527,7 +1516,7 @@ static void InitAOD(void) {
     notify_register_dispatch("com.apple.springboard.lockstate", &lockTok, dispatch_get_main_queue(), ^(int t) {
         uint64_t st = 0;
         notify_get_state(t, &st);
-        NSLog(@"[Modern1216] lockstate=%llu", st);
+        NSLog(@"[Modern1218] lockstate=%llu", st);
         if (st != 0 && prevLock == 0) EnterAODClock();
         else if (st == 0) LeaveAODClock();
         prevLock = st;
@@ -1536,10 +1525,10 @@ static void InitAOD(void) {
     Class c = objc_getClass("SBBacklightController");
     BOOL ok = NO;
     if (c) {
-        if (FirstArgIsFloat(c, @selector(setBacklightFactor:source:), 4)) { %init(AODHooks); ok = YES; NSLog(@"[Modern1216] AOD: setBacklightFactor:source: baglandi"); }
-        if (FirstArgIsFloat(c, @selector(_animateBacklightToFactor:duration:source:silently:completion:), 7)) { %init(AODHooks2); ok = YES; NSLog(@"[Modern1216] AOD: _animateBacklightToFactor baglandi"); }
+        if (FirstArgIsFloat(c, @selector(setBacklightFactor:source:), 4)) { %init(AODHooks); ok = YES; NSLog(@"[Modern1218] AOD: setBacklightFactor:source: baglandi"); }
+        if (FirstArgIsFloat(c, @selector(_animateBacklightToFactor:duration:source:silently:completion:), 7)) { %init(AODHooks2); ok = YES; NSLog(@"[Modern1218] AOD: _animateBacklightToFactor baglandi"); }
     }
-    if (!ok) NSLog(@"[Modern1216] AOD: uygun SBBacklightController metodu bulunamadi (AOD calismaz)");
+    if (!ok) NSLog(@"[Modern1218] AOD: uygun SBBacklightController metodu bulunamadi (AOD calismaz)");
 }
 
 #pragma mark - Dock (iOS 16) / Kontrol Merkezi
@@ -1641,7 +1630,7 @@ static void InitKeyboardHaptic(void) {
         }
         if (ms) free(ms);
     }
-    if (!hooked) NSLog(@"[Modern1216] klavye tik metodu bulunamadi (titresim calismaz)");
+    if (!hooked) NSLog(@"[Modern1218] klavye tik metodu bulunamadi (titresim calismaz)");
 }
 
 #pragma mark - iOS 16 batarya (yuzde ikonun icinde)
@@ -1717,6 +1706,156 @@ static void RefreshBatteryViews(void) {
 %end
 %end
 
+#pragma mark - iOS 16 batarya (eski durum cubugu: UIStatusBarBatteryItemView)
+
+// Ana tuslu cihazlarda (iPhone 8 ve oncesi) durum cubugu eski tur: ikon bir RESIM olarak cizilir,
+// icine view eklemek ise yaramaz. Bu yuzden batarya resmini kendimiz cizip sistemin resmi yerine veriyoruz.
+static NSCache *gBattImgCache;
+
+static UIColor *M12ImageTint(UIImage *img) {
+    CGImageRef cg = img.CGImage;
+    if (!cg) return [UIColor whiteColor];
+    unsigned char px[4] = {0, 0, 0, 0};
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef c = CGBitmapContextCreate(px, 1, 1, 8, 4, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(cs);
+    if (!c) return [UIColor whiteColor];
+    CGContextSetInterpolationQuality(c, kCGInterpolationMedium);
+    CGContextDrawImage(c, CGRectMake(0, 0, 1, 1), cg);
+    CGContextRelease(c);
+    CGFloat a = px[3] / 255.0;
+    if (a < 0.02) return [UIColor whiteColor];
+    return [UIColor colorWithRed:MIN(px[0] / 255.0 / a, 1) green:MIN(px[1] / 255.0 / a, 1) blue:MIN(px[2] / 255.0 / a, 1) alpha:1];
+}
+
+static UIImage *M12BatteryImage(CGSize sz, CGFloat scale, BOOL dark) {
+    UIDevice *dev = [UIDevice currentDevice];
+    dev.batteryMonitoringEnabled = YES;
+    if (dev.batteryLevel < 0) return nil;
+    int pct = (int)lround(dev.batteryLevel * 100.0);
+    BOOL charging = dev.batteryState == UIDeviceBatteryStateCharging || dev.batteryState == UIDeviceBatteryStateFull;
+    BOOL lpm = [[NSProcessInfo processInfo] isLowPowerModeEnabled];
+
+    NSString *key = [NSString stringWithFormat:@"%d-%d-%d-%d-%.0fx%.0f@%.0f", pct, charging, lpm, dark, sz.width, sz.height, scale];
+    if (!gBattImgCache) gBattImgCache = [[NSCache alloc] init];
+    UIImage *hit = [gBattImgCache objectForKey:key];
+    if (hit) return hit;
+
+    UIColor *base = dark ? [UIColor blackColor] : [UIColor whiteColor];
+    UIColor *fillC = base;
+    if (charging)            fillC = [UIColor colorWithRed:0.30 green:0.85 blue:0.39 alpha:1];
+    else if (lpm)            fillC = [UIColor colorWithRed:1.00 green:0.80 blue:0.00 alpha:1];
+    else if (pct <= 20)      fillC = [UIColor colorWithRed:1.00 green:0.23 blue:0.19 alpha:1];
+
+    CGFloat W = sz.width, H = sz.height, nub = 1.6;
+    CGRect body = CGRectMake(0, 0, W - nub - 0.5, H);
+    UIGraphicsBeginImageContextWithOptions(sz, NO, scale);
+    CGContextRef x = UIGraphicsGetCurrentContext();
+
+    UIBezierPath *bp = [UIBezierPath bezierPathWithRoundedRect:body cornerRadius:H * 0.30];
+    [[base colorWithAlphaComponent:0.38] setFill];     // bos kisim: yari saydam plaka
+    [bp fill];
+
+    CGContextSaveGState(x);
+    [bp addClip];
+    CGFloat fw = MAX(body.size.width * (pct / 100.0), 2.0);
+    [fillC setFill];
+    UIRectFill(CGRectMake(0, 0, fw, H));                // dolu kisim
+    CGContextRestoreGState(x);
+
+    UIBezierPath *np = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(W - nub, H * 0.5 - H * 0.17, nub, H * 0.34) cornerRadius:nub * 0.5];
+    [[base colorWithAlphaComponent:0.45] setFill];
+    [np fill];
+
+    // iOS 16 gibi: rakam ikonun icinden "oyulmus" (saydam) gorunur
+    NSString *txt = [NSString stringWithFormat:@"%d", pct];
+    UIFont *font = [UIFont systemFontOfSize:H * 0.68 weight:UIFontWeightBold];
+    NSDictionary *at = @{NSFontAttributeName: font, NSForegroundColorAttributeName: [UIColor blackColor]};
+    CGSize ts = [txt sizeWithAttributes:at];
+    CGContextSetBlendMode(x, kCGBlendModeDestinationOut);
+    [txt drawAtPoint:CGPointMake((body.size.width - ts.width) / 2.0, (H - ts.height) / 2.0) withAttributes:at];
+
+    UIImage *out = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    if (!out) return nil;
+    [gBattImgCache setObject:out forKey:key];
+    return out;
+}
+
+// Ana tuslu cihazlarda (Neptune / iPhone X cubugu olmadan) durum cubugu ogesi ikonu RESIM olarak cizer.
+// Nasil cizdigine bagli kalmamak icin: sistemin ogesini gizleyip (alpha 0) yerine, ayni konumda kendi ikonumuzu koyuyoruz.
+@interface UIStatusBarBatteryItemView : UIView
+@end
+
+static NSHashTable *gLegacyItems;
+static const void *kBattOverlayKey = &kBattOverlayKey;
+
+static id M12KVC(id o, NSString *k) {
+    @try { return [o valueForKey:k]; } @catch (__unused NSException *e) { return nil; }
+}
+
+static BOOL M12ItemIsDark(UIView *item) {
+    id fs = M12KVC(item, @"foregroundStyle");
+    for (NSString *k in @[@"imageTintColor", @"tintColor", @"textColor"]) {
+        id c = fs ? M12KVC(fs, k) : nil;
+        if ([c isKindOfClass:[UIColor class]]) return Luma((UIColor *)c) < 0.5;
+    }
+    return NO;
+}
+
+static void M12UpdateLegacyBattery(UIView *item) {
+    UIView *parent = item.superview;
+    if (!parent) return;
+    UIImageView *ov = objc_getAssociatedObject(item, kBattOverlayKey);
+    if (!gBatteryInside) { ov.hidden = YES; return; }
+    if (!ov) {
+        ov = [[UIImageView alloc] init];
+        ov.userInteractionEnabled = NO;
+        ov.contentMode = UIViewContentModeCenter;
+        objc_setAssociatedObject(item, kBattOverlayKey, ov, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (ov.superview != parent) [parent addSubview:ov];
+    ov.hidden = NO;
+    ov.frame = item.frame;
+    ov.image = M12BatteryImage(CGSizeMake(25, 12), [UIScreen mainScreen].scale, M12ItemIsDark(item));
+}
+
+static void M12RefreshLegacyBattery(void) {
+    for (UIView *v in gLegacyItems.allObjects) M12UpdateLegacyBattery(v);
+}
+
+%group LegacyBatteryHooks
+%hook UIStatusBarBatteryItemView
+- (void)setAlpha:(CGFloat)a {
+    %orig(gBatteryInside ? 0.0 : a);
+}
+- (void)layoutSubviews {
+    %orig;
+    if (!gLegacyItems) gLegacyItems = [NSHashTable weakObjectsHashTable];
+    [gLegacyItems addObject:self];
+    M12UpdateLegacyBattery(self);
+}
+- (void)setFrame:(CGRect)f {
+    %orig;
+    M12UpdateLegacyBattery(self);
+}
+- (BOOL)updateForNewData:(id)d actions:(int)a {
+    BOOL r = %orig;
+    M12UpdateLegacyBattery(self);
+    return r;
+}
+%end
+%end
+
+// Yuzde ikonun icinde gorundugunden sistemin yanindaki "%87" yazisini gizle
+%group LegacyPercentHooks
+%hook UIStatusBarBatteryPercentItemView
+- (void)setAlpha:(CGFloat)a {
+    %orig(gBatteryInside ? 0.0 : a);
+}
+%end
+%end
+
 static void InitBattery(BOOL isSB) {
     [UIDevice currentDevice].batteryMonitoringEnabled = YES;
     if (!isSB) {   // uygulamalarda ayar degisince haber almak icin
@@ -1730,10 +1869,23 @@ static void InitBattery(BOOL isSB) {
     [[NSNotificationCenter defaultCenter] addObserverForName:UIDeviceBatteryStateDidChangeNotification
                                                       object:nil queue:[NSOperationQueue mainQueue]
                                                   usingBlock:^(NSNotification *n) { RefreshBatteryViews(); }];
+    if (objc_getClass("UIStatusBarBatteryItemView")) {
+        UIDevice *dv = [UIDevice currentDevice];
+        dv.batteryMonitoringEnabled = YES;
+        NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+        for (NSNotificationName nn in @[UIDeviceBatteryLevelDidChangeNotification, UIDeviceBatteryStateDidChangeNotification, NSProcessInfoPowerStateDidChangeNotification]) {
+            [nc addObserverForName:nn object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) { M12RefreshLegacyBattery(); }];
+        }
+        %init(LegacyBatteryHooks);
+        if (isSB) NSLog(@"[Modern1218] eski durum cubugu batarya hook'u kuruldu");
+    }
+    if (objc_getClass("UIStatusBarBatteryPercentItemView")) {
+        %init(LegacyPercentHooks);
+    }
     if (objc_getClass("_UIBatteryView")) {
         %init(BatteryHooks);
     } else if (isSB) {
-        NSLog(@"[Modern1216] _UIBatteryView bulunamadi (batarya ikonu degistirilemedi)");
+        NSLog(@"[Modern1218] _UIBatteryView bulunamadi (batarya ikonu degistirilemedi)");
     }
 }
 
@@ -1741,13 +1893,13 @@ static void InitBattery(BOOL isSB) {
 
 // Cokme kesici: SpringBoard acilisinda (45 sn icinde) cokerse bir sonraki acilista riskli ozellikleri kapat
 static void BootGuard(void) {
-    NSString *path = @"/var/mobile/Library/Preferences/com.4nn0y3dd.modern1216.boot.plist";
+    NSString *path = @"/var/mobile/Library/Preferences/com.4nn0y3dd.modern1218.boot.plist";
     NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:path];
     int n = [d[@"n"] intValue] + 1;
     [@{@"n": @(n)} writeToFile:path atomically:YES];
     if (n >= 2) {
-        NSLog(@"[Modern1216] onceki acilis tamamlanmadi (cokme?): riskli ozellikler kapatiliyor");
-        CFStringRef dom = CFSTR("com.4nn0y3dd.modern1216");
+        NSLog(@"[Modern1218] onceki acilis tamamlanmadi (cokme?): riskli ozellikler kapatiliyor");
+        CFStringRef dom = CFSTR("com.4nn0y3dd.modern1218");
         for (NSString *k in @[@"appLibrary", @"ccRound", @"dockStyle", @"spotlightRound", @"keyboardHaptic",
                               @"hideUnlockText", @"aodClockStyle", @"clockTapPulse", @"batteryInside"]) {
             CFPreferencesSetAppValue((__bridge CFStringRef)k, kCFBooleanFalse, dom);
@@ -1796,6 +1948,6 @@ static void BootGuard(void) {
     if (objc_getClass("SBFLockScreenDateView")) {
         %init(ClockHooks);
     } else {
-        NSLog(@"[Modern1216] SBFLockScreenDateView bulunamadi");
+        NSLog(@"[Modern1218] SBFLockScreenDateView bulunamadi");
     }
 }

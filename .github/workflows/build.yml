@@ -1,4 +1,4 @@
-name: Build Modern1216
+name: Build Modern1218
 
 on:
   push:
@@ -32,5 +32,5 @@ jobs:
       - name: Upload .deb
         uses: actions/upload-artifact@v4
         with:
-          name: Modern1216-deb
+          name: Modern1218-deb
           path: packages/*.deb

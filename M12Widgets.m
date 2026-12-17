@@ -1,4 +1,4 @@
-// Modern1216 - yapimci: 4nn0y3dd
+// Modern1218 - yapimci: 4nn0y3dd
 // iOS 16 tarzi kilit ekrani widget'lari
 
 #import "M12Widgets.h"
@@ -14,8 +14,8 @@ UIFont *(^M12FontProvider)(CGFloat size, UIFontWeight weight) = nil;
 UIFont *(^M12ClockFontProvider)(CGFloat size) = nil;
 UIColor *(^M12TintProvider)(void) = nil;
 
-static NSString *const kDomain = @"com.4nn0y3dd.modern1216";
-static CFStringRef const kNotifyName = CFSTR("com.4nn0y3dd.modern1216/prefschanged");
+static NSString *const kDomain = @"com.4nn0y3dd.modern1218";
+static CFStringRef const kNotifyName = CFSTR("com.4nn0y3dd.modern1218/prefschanged");
 
 #pragma mark - Ayar yardimcilari
 
