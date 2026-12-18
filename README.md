@@ -25,6 +25,9 @@ Ayarlar -> Modern1218 uzerinden her sey ayarlanabilir.
   calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
 - Kendi AOD ekranindaki saat/tarih artik tam beyaz.
 
+## 4.4.2
+- Kontrol Merkezi: sinif adina bagimli olmayan yedek ok (SBControlCenterWindow/CCUI penceresi tespit edilince eklenir) + log.
+
 ## 4.4.1
 - Kilit ekranina uzun basinca iOS 16 gibi: once kucuk kilit ekrani karti + "Ozellestir" dugmesi, dugmeye basinca duzenleme paneli. Duvar kagidi degistirme yok.
 - Kontrol Merkezi: ControlCenterUI cercevesi de yukleniyor (iOS 12'de CC siniflari orada).

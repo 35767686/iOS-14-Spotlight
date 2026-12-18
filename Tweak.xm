@@ -1654,6 +1654,8 @@ static UIView *M12FindMaterial(UIView *root, int depth) {
 %end
 %end
 
+static BOOL gCCChevronByClass = NO;
+
 %group CC18Hooks
 %hook CCUIModularControlCenterOverlayViewController
 - (void)viewDidAppear:(BOOL)animated {
@@ -1670,6 +1672,7 @@ static UIView *M12FindMaterial(UIView *root, int depth) {
         NSMutableString *o = [NSMutableString string]; M12DumpTree(v, 0, 4, o);
         M12Dbg(@"CC ekrani: %@ %@ agac:%@", NSStringFromClass([v class]), NSStringFromCGRect(v.bounds), o);
     }
+    gCCChevronByClass = YES;
     UIButton *b = objc_getAssociatedObject(self, kCCChevKey);
     if (!b) {
         b = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -1694,6 +1697,52 @@ static UIView *M12FindMaterial(UIView *root, int depth) {
     b.frame = CGRectMake((v.bounds.size.width - 60) / 2.0, top, 60, 30);
     b.hidden = NO;
     [v bringSubviewToFront:b];
+}
+%end
+%end
+
+// Sinif adina bagimli olmayan yedek: Kontrol Merkezi penceresinde (SBControlCenterWindow / CCUI*) bir ekran cizilince ok ekle.
+static UIButton *M12MakeChevron(void) {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+    CAShapeLayer *sl = [CAShapeLayer layer];
+    UIBezierPath *p = [UIBezierPath bezierPath];
+    [p moveToPoint:CGPointMake(10, 10)];
+    [p addLineToPoint:CGPointMake(30, 20)];
+    [p addLineToPoint:CGPointMake(50, 10)];
+    sl.path = p.CGPath;
+    sl.strokeColor = [UIColor colorWithWhite:1 alpha:0.55].CGColor;
+    sl.fillColor = nil; sl.lineWidth = 5; sl.lineCap = kCALineCapRound; sl.lineJoin = kCALineJoinRound;
+    [b.layer addSublayer:sl];
+    [b addTarget:[M12CCCloser class] action:@selector(close:) forControlEvents:UIControlEventTouchUpInside];
+    return b;
+}
+
+%group CCGeneric
+%hook UIViewController
+- (void)viewDidLayoutSubviews {
+    %orig;
+    if (!gCC18 || gCCChevronByClass) return;
+    UIView *v = [(UIViewController *)self view];
+    UIWindow *w = v.window;
+    if (!w) return;
+    NSString *wn = NSStringFromClass([w class]), *vn = NSStringFromClass([self class]);
+    BOOL cc = ([wn rangeOfString:@"ControlCenter"].location != NSNotFound) || ([wn hasPrefix:@"CCUI"]) ||
+              ([vn hasPrefix:@"CCUI"] && [vn rangeOfString:@"Overlay"].location != NSNotFound);
+    if (!cc) return;
+    static NSMutableSet *seen;
+    if (!seen) seen = [NSMutableSet set];
+    NSString *k = [wn stringByAppendingFormat:@"/%@", vn];
+    if (![seen containsObject:k]) {
+        [seen addObject:k];
+        NSMutableString *o = [NSMutableString string]; M12DumpTree(w, 0, 3, o);
+        M12Dbg(@"CC (yedek) pencere=%@ vc=%@ agac:%@", wn, vn, o);
+    }
+    UIButton *b = objc_getAssociatedObject(w, kCCChevKey);
+    if (!b) { b = M12MakeChevron(); objc_setAssociatedObject(w, kCCChevKey, b, OBJC_ASSOCIATION_RETAIN_NONATOMIC); [w addSubview:b]; }
+    CGFloat top = 24;
+    if (@available(iOS 11.0, *)) top = MAX(24, w.safeAreaInsets.top + 6);
+    b.frame = CGRectMake((w.bounds.size.width - 60) / 2.0, top, 60, 30);
+    [w bringSubviewToFront:b];
 }
 %end
 %end
@@ -2111,6 +2160,7 @@ static void BootGuard(void) {
     InitAOD();
     if (objc_getClass("SBDockView")) { %init(DockHooks); }
     M12Dbg(@"Modern1218 yuklendi, islem=%@ cc18=%d", [[NSProcessInfo processInfo] processName], gCC18);
+    if (isSB) { %init(CCGeneric); }
     InitCCGroups();   // Kontrol Merkezi sinifi gec yuklenebilir: simdi + her yeni bundle yuklendiginde dene
     [[NSNotificationCenter defaultCenter] addObserverForName:NSBundleDidLoadNotification object:nil queue:[NSOperationQueue mainQueue]
                                                   usingBlock:^(NSNotification *n) { InitCCGroups(); }];
