@@ -2082,6 +2082,7 @@ static void BootGuard(void) {
     BOOL isSB = [[[NSBundle mainBundle] bundleIdentifier] isEqualToString:@"com.apple.springboard"];
     if (isSB) BootGuard();
     if (isSB) dlopen("/System/Library/PrivateFrameworks/ControlCenterUIKit.framework/ControlCenterUIKit", RTLD_LAZY);
+    if (isSB) dlopen("/System/Library/PrivateFrameworks/ControlCenterUI.framework/ControlCenterUI", RTLD_LAZY);
     LoadPrefs();
     InitBattery(isSB);
     InitKeyboardHaptic();   // klavye uygulamanin icinde calisir

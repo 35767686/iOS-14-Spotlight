@@ -25,6 +25,10 @@ Ayarlar -> Modern1218 uzerinden her sey ayarlanabilir.
   calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
 - Kendi AOD ekranindaki saat/tarih artik tam beyaz.
 
+## 4.4.1
+- Kilit ekranina uzun basinca iOS 16 gibi: once kucuk kilit ekrani karti + "Ozellestir" dugmesi, dugmeye basinca duzenleme paneli. Duvar kagidi degistirme yok.
+- Kontrol Merkezi: ControlCenterUI cercevesi de yukleniyor (iOS 12'de CC siniflari orada).
+
 ## 4.4.0
 - Kontrol Merkezi teshisi: /var/mobile/Library/Modern1218-log.txt dosyasina sinif listesi ve gorunum agaci yazilir.
 - Klasor acma animasyonu yeniden yazildi: blur efekti animasyonlanir, tek yay hareketi, kitaplik alpha animasyonu yok.

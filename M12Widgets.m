@@ -739,6 +739,28 @@ static const void *kLookKey = &kLookKey;
 
 #pragma mark - Kilit ekraninda duzenleme
 
+@interface M12GalleryHelper : NSObject
++ (void)bind:(UIGestureRecognizer *)g block:(void (^)(void))b;
++ (void)bindButton:(UIButton *)btn block:(void (^)(void))b;
+@end
+@implementation M12GalleryHelper {
+    void (^_b)(void);
+}
++ (void)bind:(UIGestureRecognizer *)g block:(void (^)(void))b {
+    M12GalleryHelper *h = [M12GalleryHelper new];
+    h->_b = [b copy];
+    [g addTarget:h action:@selector(fire)];
+    objc_setAssociatedObject(g, "m12h", h, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
++ (void)bindButton:(UIButton *)btn block:(void (^)(void))b {
+    M12GalleryHelper *h = [M12GalleryHelper new];
+    h->_b = [b copy];
+    [btn addTarget:h action:@selector(fire) forControlEvents:UIControlEventTouchUpInside];
+    objc_setAssociatedObject(btn, "m12h", h, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+- (void)fire { if (_b) _b(); }
+@end
+
 @implementation M12Editor {
     UIVisualEffectView *_blur;
     UILabel *_head, *_hint;
@@ -757,11 +779,90 @@ static const void *kLookKey = &kLookKey;
 }
 
 + (BOOL)isShownInWindow:(UIWindow *)window {
-    for (UIView *v in window.subviews) if ([v isKindOfClass:self]) return YES;
+    for (UIView *v in window.subviews) if ([v isKindOfClass:self] || v.tag == 1218001) return YES;
     return NO;
 }
 
+// iOS 16: uzun basinca once kucuk kilit ekrani karti + "Ozellestir" dugmesi gelir (duvar kagidi degistirme YOK)
 + (void)presentInWindow:(UIWindow *)window tint:(UIColor *)tint {
+    if (!window || [self isShownInWindow:window]) return;
+    CGRect wb = window.bounds;
+    CGFloat W = wb.size.width, H = wb.size.height;
+    UIView *snap = [window snapshotViewAfterScreenUpdates:NO];
+
+    UIView *gal = [[UIView alloc] initWithFrame:wb];
+    gal.tag = 1218001;
+    gal.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    UIVisualEffectView *bg = [[UIVisualEffectView alloc] initWithEffect:nil];
+    bg.frame = wb;
+    [gal addSubview:bg];
+    [window addSubview:gal];
+
+    CGFloat cw = floor(W * 0.70), ch = floor(cw * H / W);
+    if (ch > H - 190) { ch = H - 190; cw = floor(ch * W / H); }
+    CGFloat cy = 34 + ch / 2.0;
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake((W - cw) / 2.0, 0, cw, ch)];
+    card.center = CGPointMake(W / 2.0, cy);
+    card.layer.cornerRadius = 30;
+    card.layer.masksToBounds = YES;
+    card.layer.borderWidth = 1;
+    card.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.25].CGColor;
+    if (snap) {
+        CGFloat sc = cw / W;
+        snap.frame = CGRectMake(0, 0, W, H);
+        snap.transform = CGAffineTransformMakeScale(sc, sc);
+        snap.frame = CGRectMake(0, 0, cw, ch);
+        [card addSubview:snap];
+    }
+    [gal addSubview:card];
+
+    UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(0, CGRectGetMaxY(card.frame) + 14, W, 20)];
+    name.text = M12L(@"Lock Screen");
+    name.textAlignment = NSTextAlignmentCenter;
+    name.textColor = [UIColor colorWithWhite:1 alpha:0.9];
+    name.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    [gal addSubview:name];
+
+    UIButton *cb = [UIButton buttonWithType:UIButtonTypeCustom];
+    cb.frame = CGRectMake((W - 150) / 2.0, CGRectGetMaxY(card.frame) + 46, 150, 44);
+    cb.layer.cornerRadius = 22;
+    cb.backgroundColor = [UIColor colorWithWhite:1 alpha:0.22];
+    [cb setTitle:M12L(@"Customize") forState:UIControlStateNormal];
+    [cb setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    cb.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+    [gal addSubview:cb];
+
+    UITapGestureRecognizer *bgTap = [[UITapGestureRecognizer alloc] initWithTarget:nil action:nil];
+    __weak UIView *wgal = gal;
+    __weak UIWindow *wwin = window;
+    UIColor *tn = tint;
+    void (^closeGal)(void (^)(void)) = ^(void (^after)(void)) {
+        UIView *g2 = wgal;
+        [UIView animateWithDuration:0.28 animations:^{
+            card.transform = CGAffineTransformMakeScale(0.9, 0.9);
+            card.alpha = 0; name.alpha = 0; cb.alpha = 0;
+            for (UIView *v in g2.subviews) if ([v isKindOfClass:[UIVisualEffectView class]]) ((UIVisualEffectView *)v).effect = nil;
+        } completion:^(BOOL f) { [g2 removeFromSuperview]; if (after) after(); }];
+    };
+    objc_setAssociatedObject(gal, "m12closeGal", closeGal, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    [M12GalleryHelper bind:bgTap block:^{ closeGal(nil); }];
+    [gal addGestureRecognizer:bgTap];
+    [M12GalleryHelper bindButton:cb block:^{
+        closeGal(^{ [M12Editor presentSheetInWindow:wwin tint:tn]; });
+    }];
+
+    card.transform = CGAffineTransformMakeScale(0.94, 0.94);
+    card.alpha = 0; name.alpha = 0; cb.alpha = 0;
+    [UIView animateWithDuration:0.45 delay:0 usingSpringWithDamping:0.86 initialSpringVelocity:0.2 options:0 animations:^{
+        bg.effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleDark];
+        card.transform = CGAffineTransformIdentity;
+        card.alpha = 1; name.alpha = 1; cb.alpha = 1;
+    } completion:nil];
+    UIImpactFeedbackGenerator *g = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+    [g impactOccurred];
+}
+
++ (void)presentSheetInWindow:(UIWindow *)window tint:(UIColor *)tint {
     if (!window || [self isShownInWindow:window]) return;
     CGRect wb = window.bounds;
     CGFloat W = wb.size.width, H = wb.size.height;

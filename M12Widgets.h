@@ -52,4 +52,5 @@ FOUNDATION_EXPORT NSString *M12InlineText(void);
 @interface M12Editor : UIView
 + (BOOL)isShownInWindow:(UIWindow *)window;
 + (void)presentInWindow:(UIWindow *)window tint:(UIColor *)tint;
++ (void)presentSheetInWindow:(UIWindow *)window tint:(UIColor *)tint;
 @end
