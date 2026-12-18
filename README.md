@@ -25,6 +25,18 @@ Ayarlar -> Modern1218 uzerinden her sey ayarlanabilir.
   calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
 - Kendi AOD ekranindaki saat/tarih artik tam beyaz.
 
+## 4.2.0 (ekran kaydindan olculen Uygulama Kitapligi animasyonlari)
+- **Kategori acilisi:** kart/popup yok. Tam ekran bulanik sayfa, solda buyuk beyaz baslik, 4 sutunluk ikon izgarasi + etiketler.
+  Ikonlar kartin icindeki yerlerinden (buyukler kendi yerinden, kucuk kumedekiler kumeden) yay hareketiyle ucup yerine oturur (~0.5 sn),
+  kitaplik ~0.3 sn'de solar. Kapanista ikonlar karta geri toplanir, kitaplik geri gelir. Bos yere dokununca kapanir.
+- **Uygulama acilisi:** videodaki sagdan kayan gecis Apple'in kendi animasyonuydu; kendi paneli kaldirildi, kitaplik sistemin
+  animasyonunun altinda kalir ve uygulama acildiktan sonra sessizce kaldirilir.
+
+## 4.1.1
+- **Batarya (iOS 16):** durum cubugunda iki batarya cikmasi duzeltildi (sistemin ikonu gizlenemiyordu, gizli/yedek cubuklara da ikinci ikon ciziliyordu). Rakam artik dolu kisimda zit renk, bos kisimda cerceve renginde.
+- **Kontrol Merkezi:** sinif adlari tahmin yerine bulunuyor, framework gec yuklenirse sonradan kuruluyor. Console: `Kontrol Merkezi kutu hook'u kuruldu`, `CC kutusu: ...`, `CC ekrani: ...`, `CC siniflari (...)`.
+- **Kitaplik tint:** tint artik blur sinifina degil, ustune konan renk katmanina uygulaniyor (kart, arka plan, popup). Arama cubugu da bulanik + tint'li.
+
 ## 4.1.0
 - **iOS 18 Kontrol Merkezi** (Ayarlar > "iOS 18 Control Center", Respring): kucuk kutular daire/hap, buyuk kutular daha yuvarlak,
   ustte kapatma oku (dokununca kapanir), kutulara dokununca hafif titresim.

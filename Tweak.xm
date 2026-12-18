@@ -10,6 +10,7 @@
 #import <CoreText/CoreText.h>
 #import <substrate.h>
 #import <notify.h>
+#import <dlfcn.h>
 #import <string.h>
 #import <float.h>
 #import <strings.h>
@@ -1587,22 +1588,36 @@ static void InitAOD(void) {
 static const void *kCCChevKey = &kCCChevKey;
 static UIImpactFeedbackGenerator *gCCGen;
 
+// iOS 12'de materyal gorunumunun anahtar adi bilinmedigi icin sinif adina gore bulunur
+static UIView *M12FindMaterial(UIView *root, int depth) {
+    if (depth > 3) return nil;
+    for (UIView *s in root.subviews) {
+        const char *n = class_getName(object_getClass(s));
+        if ((strstr(n, "Material") || strstr(n, "VisualEffect")) && s.bounds.size.width >= root.bounds.size.width - 1.0) return s;
+        UIView *r = M12FindMaterial(s, depth + 1);
+        if (r) return r;
+    }
+    return nil;
+}
+
 %group CCHooks
 %hook CCUIContentModuleContainerView
 - (void)layoutSubviews {
     %orig;
     if (!gCCRound && !gCC18) return;
-    for (NSString *k in @[@"moduleMaterialView", @"_moduleMaterialView"]) {
+    UIView *mv = nil;
+    for (NSString *k in @[@"moduleMaterialView", @"_moduleMaterialView", @"materialView", @"_materialView"]) {
         id m = SafeValue(self, k);
-        if ([m isKindOfClass:[UIView class]]) {
-            UIView *mv = (UIView *)m;
-            CGFloat mn = MIN(mv.bounds.size.width, mv.bounds.size.height);
-            if (gCC18 && mn > 0 && mn <= 90.0) mv.layer.cornerRadius = mn / 2.0;   // kucuk kutular daire / hap
-            else mv.layer.cornerRadius = gCC18 ? 32.0 : 24.0;
-            mv.layer.masksToBounds = YES;
-            break;
-        }
+        if ([m isKindOfClass:[UIView class]]) { mv = (UIView *)m; break; }
     }
+    if (!mv) mv = M12FindMaterial((UIView *)self, 0);
+    static BOOL logged;
+    if (!logged) { logged = YES; NSLog(@"[Modern1218] CC kutusu: %@ materyal=%@", NSStringFromClass([self class]), mv ? NSStringFromClass([mv class]) : @"YOK"); }
+    if (!mv) return;
+    CGFloat mn = MIN(mv.bounds.size.width, mv.bounds.size.height);
+    if (gCC18 && mn > 0 && mn <= 90.0) mv.layer.cornerRadius = mn / 2.0;   // kucuk kutular daire / hap
+    else mv.layer.cornerRadius = gCC18 ? 32.0 : 24.0;
+    mv.layer.masksToBounds = YES;
 }
 - (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event {
     %orig;
@@ -1615,10 +1630,16 @@ static UIImpactFeedbackGenerator *gCCGen;
 
 %group CC18Hooks
 %hook CCUIModularControlCenterOverlayViewController
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    [[(UIViewController *)self view] setNeedsLayout];
+}
 - (void)viewDidLayoutSubviews {
     %orig;
     if (!gCC18) return;
     UIView *v = [(UIViewController *)self view];
+    static BOOL logged;
+    if (!logged) { logged = YES; NSLog(@"[Modern1218] CC ekrani: %@ %@", NSStringFromClass([v class]), NSStringFromCGRect(v.bounds)); }
     UIButton *b = objc_getAssociatedObject(self, kCCChevKey);
     if (!b) {
         b = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -1819,8 +1840,8 @@ static UIImage *M12BatteryImage(CGSize sz, CGFloat scale, BOOL dark) {
     UIGraphicsBeginImageContextWithOptions(sz, NO, scale);
     CGContextRef x = UIGraphicsGetCurrentContext();
 
-    UIBezierPath *bp = [UIBezierPath bezierPathWithRoundedRect:body cornerRadius:H * 0.30];
-    [[base colorWithAlphaComponent:0.38] setFill];     // bos kisim: yari saydam plaka
+    UIBezierPath *bp = [UIBezierPath bezierPathWithRoundedRect:body cornerRadius:H * 0.32];
+    [[base colorWithAlphaComponent:0.35] setFill];     // bos kisim: yari saydam plaka
     [bp fill];
 
     CGContextSaveGState(x);
@@ -1834,13 +1855,23 @@ static UIImage *M12BatteryImage(CGSize sz, CGFloat scale, BOOL dark) {
     [[base colorWithAlphaComponent:0.45] setFill];
     [np fill];
 
-    // iOS 16 gibi: rakam ikonun icinden "oyulmus" (saydam) gorunur
+    // iOS 16 gibi: rakam ikonun ortasinda; dolu kisimda dolguya zit renk, bos kisimda cerceve rengi
     NSString *txt = [NSString stringWithFormat:@"%d", pct];
-    UIFont *font = [UIFont systemFontOfSize:H * 0.68 weight:UIFontWeightBold];
-    NSDictionary *at = @{NSFontAttributeName: font, NSForegroundColorAttributeName: [UIColor blackColor]};
+    UIFont *font = [UIFont systemFontOfSize:H * 0.74 weight:UIFontWeightBold];
+    UIColor *onFill = (Luma(fillC) < 0.5) ? [UIColor whiteColor] : [UIColor blackColor];
+    NSMutableDictionary *at = [@{NSFontAttributeName: font} mutableCopy];
     CGSize ts = [txt sizeWithAttributes:at];
-    CGContextSetBlendMode(x, kCGBlendModeDestinationOut);
-    [txt drawAtPoint:CGPointMake((body.size.width - ts.width) / 2.0, (H - ts.height) / 2.0) withAttributes:at];
+    CGPoint tp = CGPointMake((body.size.width - ts.width) / 2.0, (H - ts.height) / 2.0);
+    CGContextSaveGState(x);
+    CGContextClipToRect(x, CGRectMake(0, 0, fw, H));
+    at[NSForegroundColorAttributeName] = onFill;
+    [txt drawAtPoint:tp withAttributes:at];
+    CGContextRestoreGState(x);
+    CGContextSaveGState(x);
+    CGContextClipToRect(x, CGRectMake(fw, 0, W, H));
+    at[NSForegroundColorAttributeName] = base;
+    [txt drawAtPoint:tp withAttributes:at];
+    CGContextRestoreGState(x);
 
     UIImage *out = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
@@ -1870,11 +1901,24 @@ static BOOL M12ItemIsDark(UIView *item) {
     return NO;
 }
 
+// Gorunur mu? (Neptune / X cubugu eski ogeyi gizleyip ayri cubuk gosterirse ikinci bir batarya cizmeyelim)
+static BOOL M12ChainVisible(UIView *v) {
+    if (!v.window) return NO;
+    for (UIView *p = v; p; p = p.superview) {
+        if (p.hidden || p.alpha < 0.01) return NO;
+    }
+    return YES;
+}
+
 static void M12UpdateLegacyBattery(UIView *item) {
     UIView *parent = item.superview;
     if (!parent) return;
     UIImageView *ov = objc_getAssociatedObject(item, kBattOverlayKey);
-    if (!gBatteryInside) { ov.hidden = YES; return; }
+    if (!gBatteryInside) {
+        if (ov && !ov.hidden) { ov.hidden = YES; item.alpha = 1.0; }
+        return;
+    }
+    if (!item.window || item.hidden || !M12ChainVisible(parent)) { ov.hidden = YES; return; }
     if (!ov) {
         ov = [[UIImageView alloc] init];
         ov.userInteractionEnabled = NO;
@@ -1883,8 +1927,10 @@ static void M12UpdateLegacyBattery(UIView *item) {
     }
     if (ov.superview != parent) [parent addSubview:ov];
     ov.hidden = NO;
-    ov.frame = item.frame;
-    ov.image = M12BatteryImage(CGSizeMake(25, 12), [UIScreen mainScreen].scale, M12ItemIsDark(item));
+    if (item.alpha > 0.001) item.alpha = 0;   // sistemin kendi ikonu zaten cizilmisse gizle (setAlpha tek basina yetmiyordu)
+    CGSize isz = CGSizeMake(25, 12);
+    ov.frame = CGRectMake(CGRectGetMidX(item.frame) - isz.width / 2.0, CGRectGetMidY(item.frame) - isz.height / 2.0, isz.width, isz.height);
+    ov.image = M12BatteryImage(isz, [UIScreen mainScreen].scale, M12ItemIsDark(item));
 }
 
 static void M12RefreshLegacyBattery(void) {
@@ -1919,6 +1965,10 @@ static void M12RefreshLegacyBattery(void) {
 %hook UIStatusBarBatteryPercentItemView
 - (void)setAlpha:(CGFloat)a {
     %orig(gBatteryInside ? 0.0 : a);
+}
+- (void)layoutSubviews {
+    %orig;
+    if (gBatteryInside && self.alpha > 0.001) self.alpha = 0;
 }
 %end
 %end
@@ -1956,6 +2006,23 @@ static void InitBattery(BOOL isSB) {
     }
 }
 
+static void InitCCGroups(void) {
+    static BOOL a, b;
+    if (!a && objc_getClass("CCUIContentModuleContainerView")) { a = YES; %init(CCHooks); NSLog(@"[Modern1218] Kontrol Merkezi kutu hook'u kuruldu"); }
+    if (!b && objc_getClass("CCUIModularControlCenterOverlayViewController")) { b = YES; %init(CC18Hooks); NSLog(@"[Modern1218] Kontrol Merkezi ok hook'u kuruldu"); }
+    static BOOL logged;
+    if (!logged && !(a && b)) {
+        logged = YES;
+        int n = objc_getClassList(NULL, 0);
+        Class *cl = (Class *)malloc(sizeof(Class) * n);
+        n = objc_getClassList(cl, n);
+        NSMutableArray *names = [NSMutableArray array];
+        for (int i = 0; i < n; i++) { const char *c = class_getName(cl[i]); if (!strncmp(c, "CCUI", 4)) [names addObject:@(c)]; }
+        free(cl);
+        NSLog(@"[Modern1218] CC siniflari (%lu): %@", (unsigned long)names.count, [names componentsJoinedByString:@" "]);
+    }
+}
+
 #pragma mark - Baslangic
 
 // Cokme kesici: SpringBoard acilisinda (45 sn icinde) cokerse bir sonraki acilista riskli ozellikleri kapat
@@ -1981,6 +2048,7 @@ static void BootGuard(void) {
 %ctor {
     BOOL isSB = [[[NSBundle mainBundle] bundleIdentifier] isEqualToString:@"com.apple.springboard"];
     if (isSB) BootGuard();
+    if (isSB) dlopen("/System/Library/PrivateFrameworks/ControlCenterUIKit.framework/ControlCenterUIKit", RTLD_LAZY);
     LoadPrefs();
     InitBattery(isSB);
     InitKeyboardHaptic();   // klavye uygulamanin icinde calisir
@@ -2008,9 +2076,9 @@ static void BootGuard(void) {
     HookGestureMethods();
     InitAOD();
     if (objc_getClass("SBDockView")) { %init(DockHooks); }
-    if (objc_getClass("CCUIContentModuleContainerView")) { %init(CCHooks); }
-    if (objc_getClass("CCUIModularControlCenterOverlayViewController")) { %init(CC18Hooks); }
-    else NSLog(@"[Modern1218] CCUIModularControlCenterOverlayViewController bulunamadi (kapatma oku yok)");
+    InitCCGroups();   // Kontrol Merkezi sinifi gec yuklenebilir: simdi + her yeni bundle yuklendiginde dene
+    [[NSNotificationCenter defaultCenter] addObserverForName:NSBundleDidLoadNotification object:nil queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification *n) { InitCCGroups(); }];
     if (objc_getClass("SBUICallToActionLabel")) {
         %init(UnlockHooks);
     }

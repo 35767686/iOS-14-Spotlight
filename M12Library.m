@@ -386,6 +386,17 @@ static BOOL M12IsCustomBlur(UIVisualEffect *e) {
 }
 
 // Kart/ikon konumundan acilan gorunumun baslangic donusumu (zoom-from-source)
+// Tint'i blur sinifina birakmak yerine ustune duz renk katmani koyuyoruz (iOS 12'de colorTint guvenilir degil)
+static UIView *M12AddTint(UIVisualEffectView *ev, UIColor *c, CGFloat a) {
+    if (!c || a <= 0.005) return nil;
+    UIView *t = [[UIView alloc] initWithFrame:ev.bounds];
+    t.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    t.userInteractionEnabled = NO;
+    t.backgroundColor = [c colorWithAlphaComponent:MIN(a, 1.0)];
+    [ev.contentView addSubview:t];
+    return t;
+}
+
 static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
     CGSize ts = target.bounds.size;
     CGPoint tc = target.center;
@@ -438,9 +449,15 @@ static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
     UITableView *_table;
     UIView *_dots;
     UIView *_hint;
+    UIVisualEffectView *_searchBG;
     UIView *_popupCard;
     CGRect _popupSrc;
     UIView *_popup;
+    UIVisualEffectView *_popupBlur;
+    UILabel *_popupTitle;
+    NSArray<UIView *> *_popupIcons;
+    NSArray<UIView *> *_popupLabels;
+    NSArray<NSValue *> *_popupStart;
     NSArray<M12LibApp *> *_apps;
     NSArray<M12LibGroup *> *_groups;
     NSArray<M12LibApp *> *_filtered;
@@ -477,8 +494,9 @@ static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
     if (gLibTintWhite >= gLibTintBlack && gLibTintWhite > 0.01) { tint = [UIColor whiteColor]; ta = gLibTintWhite; }
     else if (gLibTintBlack > 0.01) { tint = [UIColor blackColor]; ta = gLibTintBlack; }
     else if (gLibLight) { tint = [UIColor whiteColor]; ta = 0.10; }
-    UIVisualEffectView *bd = [[UIVisualEffectView alloc] initWithEffect:M12CustomBlur(gLibBlurRadius, tint, ta, 1.6, UIBlurEffectStyleRegular)];
+    UIVisualEffectView *bd = [[UIVisualEffectView alloc] initWithEffect:M12CustomBlur(gLibBlurRadius, nil, 0, 1.6, UIBlurEffectStyleRegular)];
     bd.frame = wb;
+    M12AddTint(bd, tint, ta);
     bd.alpha = 0;
     bd.userInteractionEnabled = NO;
     [window addSubview:bd];
@@ -566,8 +584,17 @@ static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
         [self addSubview:_table];
 
         _search = [[UITextField alloc] init];
-        _search.backgroundColor = gLibLight ? [UIColor colorWithWhite:0 alpha:MIN(gLibSearchAlpha * 0.5, 0.3)] : [UIColor colorWithWhite:1 alpha:gLibSearchAlpha];
-        _search.layer.cornerRadius = gLibSearchRadius;
+        _search.backgroundColor = [UIColor clearColor];
+        {
+            UIVisualEffect *se = M12CustomBlur(20, nil, 0, 1.4, UIBlurEffectStyleLight);
+            _searchBG = [[UIVisualEffectView alloc] initWithEffect:se];
+            _searchBG.alpha = M12IsCustomBlur(se) ? 1.0 : 0.5;
+            _searchBG.userInteractionEnabled = NO;
+            _searchBG.layer.masksToBounds = YES;
+            if (gLibLight) M12AddTint(_searchBG, [UIColor blackColor], MIN(gLibSearchAlpha * 0.5, 0.3));
+            else M12AddTint(_searchBG, gLibTintBlack > gLibTintWhite ? [UIColor blackColor] : [UIColor whiteColor], gLibSearchAlpha);
+            [self addSubview:_searchBG];
+        }
         _search.textColor = M12LibText(1.0);
         _search.tintColor = M12LibText(1.0);
         _search.font = [UIFont systemFontOfSize:17];
@@ -580,7 +607,7 @@ static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
         [self updatePlaceholder];
         _search.textAlignment = NSTextAlignmentCenter;
         [_search addTarget:self action:@selector(searchChanged) forControlEvents:UIControlEventEditingChanged];
-        [self addSubview:_search];
+        [self addSubview:_search];   // _searchBG hep onun arkasinda kalir (layoutSubviews)
 
         _cancel = [UIButton buttonWithType:UIButtonTypeSystem];
         [_cancel setTitle:M12L(@"Cancel") forState:UIControlStateNormal];
@@ -647,6 +674,9 @@ static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
     CGFloat top = MAX(self.safeAreaInsets.top, 20);
     CGFloat cancelW = _searching ? 64 : 0;
     _search.frame = CGRectMake(16, top + 8, W - 32 - cancelW, 38);
+    _searchBG.frame = _search.frame;
+    _searchBG.layer.cornerRadius = MIN(gLibSearchRadius, 19);
+    [self insertSubview:_searchBG belowSubview:_search];
     _cancel.frame = CGRectMake(W - 16 - 60, top + 8, 60, 38);
     _scroll.frame = CGRectMake(0, top + 58, W, H - top - 58);
     _table.frame = _scroll.frame;
@@ -722,10 +752,14 @@ static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
         card.layer.cornerRadius = 22;
         card.layer.masksToBounds = YES;
         [_scroll addSubview:card];
-        UIVisualEffect *pe = M12CustomBlur(22, [UIColor whiteColor], gLibLight ? gLibCardTint + 0.25 : gLibCardTint, 1.4, UIBlurEffectStyleExtraLight);
+        UIVisualEffect *pe = M12CustomBlur(22, nil, 0, 1.4, UIBlurEffectStyleExtraLight);
         UIVisualEffectView *plate = [[UIVisualEffectView alloc] initWithEffect:pe];
         plate.frame = card.bounds;
         plate.alpha = M12IsCustomBlur(pe) ? 1.0 : 0.42;
+        {   // kart tint'i: beyaz tint ayari 0'dan buyukse beyaz, siyah tint daha buyukse siyah
+            BOOL blackT = gLibTintBlack > gLibTintWhite;
+            M12AddTint(plate, blackT ? [UIColor blackColor] : [UIColor whiteColor], gLibLight && !blackT ? gLibCardTint + 0.25 : gLibCardTint);
+        }
         [card addSubview:plate];
 
         UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(cardTapped:)];
@@ -789,55 +823,22 @@ static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
     [self launchApp:a fromView:b];
 }
 
-// iOS gibi: ikon, tikladigin yerden uygulama penceresi olarak buyuyup ekrani kaplar; koseler yuvarlaktan keskine doner,
-// kitaplik geriye dogru buyuyup solar, sonra uygulama gorunur.
+// Uygulama acilis animasyonunu Apple'in kendisi yapar (videoda sagdan kayan gecis sistemin). Biz hicbir sey cizmeyiz;
+// kitapligi yerinde birakip uygulama acilirken sistemin animasyonunun altinda kalmasini saglar, sonra sessizce kaldiririz.
 - (void)launchApp:(M12LibApp *)a fromView:(UIView *)src {
     if (gLib != self) return;   // zaten kapaniyor
     M12Launch(a.bid);
     gLib = nil;
     gInteractive = NO;
     [self endEditing:YES];
-
-    CGFloat W = self.bounds.size.width, H = self.bounds.size.height;
-    CGRect r = (src && src.superview) ? [src.superview convertRect:src.frame toView:self]
-                                      : CGRectMake(W / 2 - 30, H / 2 - 30, 60, 60);
-    UIView *card = [[UIView alloc] initWithFrame:r];
-    card.backgroundColor = M12AvgColor(a.icon);
-    card.layer.masksToBounds = YES;
-    CGFloat startR = r.size.width * 0.225;
-    card.layer.cornerRadius = 0;
-    CABasicAnimation *cr = [CABasicAnimation animationWithKeyPath:@"cornerRadius"];
-    cr.fromValue = @(startR);
-    cr.toValue = @(0);
-    cr.duration = 0.42;
-    cr.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.2 :0.8 :0.2 :1.0];
-    [card.layer addAnimation:cr forKey:@"cr"];
-    UIImageView *iv = [[UIImageView alloc] initWithImage:a.icon];
-    iv.frame = card.bounds;
-    iv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [card addSubview:iv];
-    [self addSubview:card];
-
+    self.userInteractionEnabled = NO;
     UIVisualEffectView *bd = gBackdrop;
     gBackdrop = nil;
-    [UIView animateWithDuration:0.45 delay:0 usingSpringWithDamping:1.0 initialSpringVelocity:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
-        card.frame = self.bounds;
-        self->_scroll.transform = CGAffineTransformMakeScale(1.14, 1.14);
-        self->_scroll.alpha = 0;
-        self->_search.alpha = 0;
-        self->_dots.alpha = 0;
-    } completion:nil];
-    [UIView animateWithDuration:0.22 delay:0.04 options:UIViewAnimationOptionCurveEaseIn animations:^{
-        iv.alpha = 0;
-    } completion:nil];
-    [UIView animateWithDuration:0.25 delay:0.32 options:UIViewAnimationOptionCurveEaseOut animations:^{
-        self.alpha = 0;
-        bd.alpha = 0;
-    } completion:^(BOOL f) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [self removeFromSuperview];
         [bd removeFromSuperview];
         M12RestoreHome(NO);
-    }];
+    });
 }
 
 - (void)cardTapped:(UITapGestureRecognizer *)g {
@@ -850,89 +851,134 @@ static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
     if (grp) [self showPopup:grp fromView:g.view];
 }
 
-#pragma mark Kategori popup'i (kartin icinden buyuyerek acilir)
+#pragma mark Kategori sayfasi (videodan: kart yok, tam ekran bulanik sayfa; ikonlar kartin icinden ucarak yerine gelir)
+
+// Kartin icindeki ikon konumlarini (buildCards ile ayni duzen) self koordinatinda verir
+- (CGRect)startRectForIndex:(NSUInteger)i group:(M12LibGroup *)g card:(UIView *)card {
+    CGFloat pad = 12, cw = card.bounds.size.width;
+    CGFloat cell = floor((cw - 3 * pad) / 2.0);
+    NSUInteger big = g.apps.count <= 4 ? g.apps.count : 3;
+    CGRect r;
+    if (i < big) {
+        r = CGRectMake(pad + (i % 2) * (cell + pad), pad + (i / 2) * (cell + pad), cell, cell);
+    } else {
+        CGRect cf = CGRectMake(pad + (cell + pad), pad + (cell + pad), cell, cell);
+        CGFloat mini = floor((cell - 6) / 2.0);
+        NSUInteger k = i - big;
+        if (k < 4) r = CGRectMake(cf.origin.x + (k % 2) * (mini + 6), cf.origin.y + (k / 2) * (mini + 6), mini, mini);
+        else r = CGRectMake(CGRectGetMidX(cf) - mini / 2, CGRectGetMidY(cf) - mini / 2, mini, mini);
+    }
+    return [card convertRect:r toView:self];
+}
 
 - (void)showPopup:(M12LibGroup *)g fromView:(UIView *)src {
-    [_popup removeFromSuperview];
+    if (_popup) return;
+    UIView *card = (src.superview == _scroll || !src.superview) ? src : src.superview;   // kume dokunusunda kart = ust gorunum
     CGFloat W = self.bounds.size.width, H = self.bounds.size.height;
+
     UIView *shade = [[UIView alloc] initWithFrame:self.bounds];
-    shade.backgroundColor = [UIColor colorWithWhite:0 alpha:0.0];
+    shade.backgroundColor = [UIColor clearColor];
     shade.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [shade addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dismissPopup)]];
     [self addSubview:shade];
     _popup = shade;
 
-    CGFloat cw = W - 40;
-    NSInteger cols = 4;
-    CGFloat gap = 14, icon = floor((cw - (cols + 1) * gap) / cols);
-    CGFloat itemH = icon + 22;
-    NSInteger rows = (g.apps.count + cols - 1) / cols;
-    CGFloat contentH = 56 + rows * (itemH + gap) + gap;
-    CGFloat ch = MIN(contentH, H - 140);
-    UIVisualEffectView *card = [[UIVisualEffectView alloc] initWithEffect:M12CustomBlur(30, [UIColor whiteColor], gLibLight ? 0.45 : 0.16, 1.5, UIBlurEffectStyleDark)];
-    card.frame = CGRectMake(20, (H - ch) / 2, cw, ch);
-    card.layer.cornerRadius = 32;
-    card.layer.masksToBounds = YES;
-    [shade addSubview:card];
-    _popupCard = card;
+    UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:M12CustomBlur(MAX(gLibBlurRadius, 40), nil, 0, 1.5, UIBlurEffectStyleLight)];
+    blur.frame = shade.bounds;
+    blur.userInteractionEnabled = NO;
+    blur.alpha = 0;
+    M12AddTint(blur, gLibTintBlack > gLibTintWhite ? [UIColor blackColor] : [UIColor whiteColor], MAX(gLibTintWhite, gLibTintBlack) + (gLibLight ? 0.18 : 0.10));
+    [shade addSubview:blur];
+    _popupBlur = blur;
 
-    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(20, 14, cw - 40, 28)];
+    CGFloat cellW = (W - 30) / 4.0;
+    CGFloat icon = MIN(60, cellW - 14);
+    CGFloat rowH = icon + 34;
+    CGFloat titleC = H * 0.27;
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(25, titleC - 16, W - 50, 32)];
     t.text = M12L(g.title);
-    t.textColor = M12LibText(1.0);
-    t.font = [UIFont systemFontOfSize:19 weight:UIFontWeightBold];
-    [card.contentView addSubview:t];
+    t.textColor = [UIColor whiteColor];
+    t.font = [UIFont systemFontOfSize:26 weight:UIFontWeightBold];
+    t.shadowColor = [UIColor colorWithWhite:0 alpha:0.18];
+    t.shadowOffset = CGSizeMake(0, 1);
+    t.alpha = 0;
+    [shade addSubview:t];
+    _popupTitle = t;
 
-    UIScrollView *sv = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 52, cw, ch - 52)];
-    sv.contentSize = CGSizeMake(cw, rows * (itemH + gap) + gap);
-    [card.contentView addSubview:sv];
-    NSMutableArray<UIView *> *items = [NSMutableArray array];
+    NSInteger rows = (g.apps.count + 3) / 4;
+    CGFloat gridTop = titleC + 56 - 4;
+    UIScrollView *sv = [[UIScrollView alloc] initWithFrame:CGRectMake(0, gridTop, W, H - gridTop - 40)];
+    sv.contentSize = CGSizeMake(W, rows * rowH + 40);
+    sv.showsVerticalScrollIndicator = NO;
+    sv.alwaysBounceVertical = NO;
+    [shade addSubview:sv];
+
+    NSMutableArray *icons = [NSMutableArray array], *labels = [NSMutableArray array], *starts = [NSMutableArray array];
     for (NSUInteger i = 0; i < g.apps.count; i++) {
         M12LibApp *a = g.apps[i];
-        CGFloat x = gap + (i % cols) * (icon + gap), y = gap + (i / cols) * (itemH + gap);
-        UIButton *ib = [self iconButton:a frame:CGRectMake(x, y, icon, icon)];
+        CGFloat cx = 15 + (i % 4) * cellW + cellW / 2.0, ty = 4 + (i / 4) * rowH;
+        UIButton *ib = [self iconButton:a frame:CGRectMake(cx - icon / 2, ty, icon, icon)];
         [sv addSubview:ib];
-        UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(x - 6, y + icon + 3, icon + 12, 16)];
+        UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(cx - cellW / 2 + 2, ty + icon + 5, cellW - 4, 14)];
         l.text = a.name;
-        l.textColor = M12LibText(0.92);
+        l.textColor = [UIColor colorWithWhite:1 alpha:0.9];
         l.font = [UIFont systemFontOfSize:11];
         l.textAlignment = NSTextAlignmentCenter;
-        l.adjustsFontSizeToFitWidth = YES;
-        l.minimumScaleFactor = 0.7;
+        l.lineBreakMode = NSLineBreakByTruncatingTail;
+        l.alpha = 0;
         [sv addSubview:l];
-        ib.alpha = 0; l.alpha = 0;
-        ib.transform = CGAffineTransformMakeScale(0.5, 0.5);
-        [items addObject:ib]; [items addObject:l];
+        // baslangic: kartin icindeki konum (ekran koordinatinda), son konuma gore donusum
+        CGRect sr = [self startRectForIndex:i group:g card:card];
+        CGPoint fin = [sv convertPoint:ib.center toView:self];
+        CGFloat sc = sr.size.width / icon;
+        CGAffineTransform tr = CGAffineTransformConcat(CGAffineTransformMakeScale(sc, sc),
+            CGAffineTransformMakeTranslation(CGRectGetMidX(sr) - fin.x, CGRectGetMidY(sr) - fin.y));
+        ib.transform = tr;
+        [icons addObject:ib]; [labels addObject:l]; [starts addObject:[NSValue valueWithCGAffineTransform:tr]];
     }
+    _popupIcons = icons; _popupLabels = labels; _popupStart = starts;
 
-    CGRect sr = (src && src.superview) ? [src.superview convertRect:src.frame toView:self] : CGRectMake(W / 2 - 40, H / 2 - 40, 80, 80);
-    _popupSrc = sr;
-    card.transform = M12FromRect(sr, card);
-    card.alpha = 0.2;
-    [UIView animateWithDuration:0.45 delay:0 usingSpringWithDamping:0.86 initialSpringVelocity:0.3 options:0 animations:^{
-        card.transform = CGAffineTransformIdentity;
-        card.alpha = 1;
-        shade.backgroundColor = [UIColor colorWithWhite:0 alpha:0.10];
+    // kitaplik soluklasir, bulanik sayfa gelir, ikonlar yay hareketiyle yerine oturur (video: ~0.45 sn)
+    [UIView animateWithDuration:0.30 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+        blur.alpha = 1;
+        self->_scroll.alpha = 0;
+        self->_search.alpha = 0;
+        self->_searchBG.alpha = 0;
+        self->_hint.alpha = 0;
+        self->_dots.alpha = 0;
     } completion:nil];
-    for (NSUInteger i = 0; i < items.count; i += 2) {
-        UIView *ib = items[i], *lab = items[i + 1];
-        NSTimeInterval d = 0.06 + 0.018 * (i / 2);
-        [UIView animateWithDuration:0.4 delay:d usingSpringWithDamping:0.7 initialSpringVelocity:0.5 options:UIViewAnimationOptionAllowUserInteraction animations:^{
-            ib.alpha = 1; ib.transform = CGAffineTransformIdentity; lab.alpha = 1;
+    [UIView animateWithDuration:0.28 delay:0.10 options:UIViewAnimationOptionCurveEaseOut animations:^{ t.alpha = 1; } completion:nil];
+    for (NSUInteger i = 0; i < icons.count; i++) {
+        UIView *ib = icons[i], *lab = labels[i];
+        [UIView animateWithDuration:0.5 delay:0.012 * MIN(i, (NSUInteger)12) usingSpringWithDamping:0.84 initialSpringVelocity:0.2 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+            ib.transform = CGAffineTransformIdentity;
         } completion:nil];
+        [UIView animateWithDuration:0.25 delay:0.18 options:UIViewAnimationOptionAllowUserInteraction animations:^{ lab.alpha = 1; } completion:nil];
     }
 }
 
 - (void)dismissPopup {
     UIView *p = _popup;
-    UIView *card = _popupCard;
-    _popup = nil;
-    _popupCard = nil;
     if (!p) return;
-    CGAffineTransform back = card ? M12FromRect(_popupSrc, card) : CGAffineTransformIdentity;
-    [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
-        card.transform = back;
-        card.alpha = 0;
-        p.backgroundColor = [UIColor colorWithWhite:0 alpha:0];
+    NSArray *icons = _popupIcons, *labels = _popupLabels, *starts = _popupStart;
+    UIVisualEffectView *blur = _popupBlur;
+    UILabel *t = _popupTitle;
+    _popup = nil; _popupBlur = nil; _popupTitle = nil; _popupIcons = nil; _popupLabels = nil; _popupStart = nil;
+    p.userInteractionEnabled = NO;
+    [UIView animateWithDuration:0.12 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
+        for (UIView *l in labels) l.alpha = 0;
+        t.alpha = 0;
+    } completion:nil];
+    [UIView animateWithDuration:0.30 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+        for (NSUInteger i = 0; i < icons.count; i++) ((UIView *)icons[i]).transform = [starts[i] CGAffineTransformValue];
+    } completion:nil];
+    [UIView animateWithDuration:0.28 delay:0.06 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+        blur.alpha = 0;
+        self->_scroll.alpha = 1;
+        self->_search.alpha = 1;
+        self->_searchBG.alpha = M12IsCustomBlur(self->_searchBG.effect) ? 1.0 : 0.5;
+        self->_hint.alpha = 1;
+        self->_dots.alpha = 1;
     } completion:^(BOOL f) { [p removeFromSuperview]; }];
 }
 
