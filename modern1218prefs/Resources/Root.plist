@@ -1006,6 +1006,20 @@
 			<key>defaults</key>
 			<string>com.4nn0y3dd.modern1218</string>
 			<key>key</key>
+			<string>cc18</string>
+			<key>label</key>
+			<string>iOS 18 Control Center (round tiles + close chevron, Respring)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1218/prefschanged</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1218</string>
+			<key>key</key>
 			<string>ccRound</string>
 			<key>label</key>
 			<string>Rounder Control Center (Respring)</string>

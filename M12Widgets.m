@@ -2,6 +2,7 @@
 // iOS 16 tarzi kilit ekrani widget'lari
 
 #import "M12Widgets.h"
+#import "M12Lang.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <dlfcn.h>
@@ -58,23 +59,23 @@ NSArray<NSDictionary *> *M12WidgetCatalog(void) {
     static dispatch_once_t t;
     dispatch_once(&t, ^{
         c = @[
-            @{@"id": @"battery",      @"title": @"Pil",            @"inline": @YES},
-            @{@"id": @"date",         @"title": @"Tarih",          @"inline": @NO},
-            @{@"id": @"weather",      @"title": @"Hava Durumu",    @"inline": @YES},
-            @{@"id": @"alarm",        @"title": @"Sonraki Alarm",  @"inline": @YES},
-            @{@"id": @"music",        @"title": @"Müzik",          @"inline": @YES},
-            @{@"id": @"storage",      @"title": @"Depolama",       @"inline": @YES},
-            @{@"id": @"worldclock",   @"title": @"Dünya Saati",    @"inline": @YES},
-            @{@"id": @"yearprogress", @"title": @"Yıl İlerlemesi", @"inline": @YES},
-            @{@"id": @"custom",       @"title": @"Özel Metin",     @"inline": @YES},
+            @{@"id": @"battery",      @"title": @"Battery",            @"inline": @YES},
+            @{@"id": @"date",         @"title": @"Date",          @"inline": @NO},
+            @{@"id": @"weather",      @"title": @"Weather",    @"inline": @YES},
+            @{@"id": @"alarm",        @"title": @"Next Alarm",  @"inline": @YES},
+            @{@"id": @"music",        @"title": @"Music",          @"inline": @YES},
+            @{@"id": @"storage",      @"title": @"Storage",       @"inline": @YES},
+            @{@"id": @"worldclock",   @"title": @"World Clock",    @"inline": @YES},
+            @{@"id": @"yearprogress", @"title": @"Year Progress", @"inline": @YES},
+            @{@"id": @"custom",       @"title": @"Custom Text",     @"inline": @YES},
         ];
     });
     return c;
 }
 
 NSString *M12WidgetTitle(NSString *type) {
-    for (NSDictionary *d in M12WidgetCatalog()) if ([d[@"id"] isEqualToString:type]) return d[@"title"];
-    return @"Boş";
+    for (NSDictionary *d in M12WidgetCatalog()) if ([d[@"id"] isEqualToString:type]) return M12L(d[@"title"]);
+    return M12L(@"Empty");
 }
 
 #pragma mark - Tarih yardimcilari
@@ -156,7 +157,7 @@ static void WeatherRefreshIfNeeded(void) {
     [cs removeCharactersInString:@"&=+#"];
     NSString *enc = [city stringByAddingPercentEncodingWithAllowedCharacters:cs];
     NSString *u = [NSString stringWithFormat:
-        @"https://geocoding-api.open-meteo.com/v1/search?name=%@&count=1&language=tr&format=json", enc];
+        @"https://geocoding-api.open-meteo.com/v1/search?name=%@&count=1&language=%@&format=json", enc, M12LangCode()];
     NSURLSessionDataTask *t = [[NSURLSession sharedSession] dataTaskWithURL:[NSURL URLWithString:u]
         completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -177,17 +178,17 @@ static void WeatherRefreshIfNeeded(void) {
 
 // WMO kodu -> simge + kisa aciklama
 static void WeatherDescribe(NSInteger code, BOOL day, NSString **glyph, NSString **text) {
-    NSString *g = @"☁︎", *t = @"Bulutlu";
-    if (code == 0)                        { g = day ? @"☀︎" : @"☾"; t = @"Açık"; }
-    else if (code <= 2)                   { g = day ? @"☀︎" : @"☾"; t = @"Az bulutlu"; }
-    else if (code == 3)                   { g = @"☁︎"; t = @"Kapalı"; }
-    else if (code == 45 || code == 48)    { g = @"≋"; t = @"Sisli"; }
-    else if (code >= 51 && code <= 57)    { g = @"☂︎"; t = @"Çisenti"; }
-    else if (code >= 61 && code <= 67)    { g = @"☂︎"; t = @"Yağmurlu"; }
-    else if (code >= 71 && code <= 77)    { g = @"❄︎"; t = @"Karlı"; }
-    else if (code >= 80 && code <= 82)    { g = @"☂︎"; t = @"Sağanak"; }
-    else if (code == 85 || code == 86)    { g = @"❄︎"; t = @"Kar sağanağı"; }
-    else if (code >= 95)                  { g = @"⚡︎"; t = @"Fırtına"; }
+    NSString *g = @"☁︎", *t = M12L(@"Cloudy");
+    if (code == 0)                        { g = day ? @"☀︎" : @"☾"; t = M12L(@"Clear"); }
+    else if (code <= 2)                   { g = day ? @"☀︎" : @"☾"; t = M12L(@"Partly cloudy"); }
+    else if (code == 3)                   { g = @"☁︎"; t = M12L(@"Overcast"); }
+    else if (code == 45 || code == 48)    { g = @"≋"; t = M12L(@"Foggy"); }
+    else if (code >= 51 && code <= 57)    { g = @"☂︎"; t = M12L(@"Drizzle"); }
+    else if (code >= 61 && code <= 67)    { g = @"☂︎"; t = M12L(@"Rainy"); }
+    else if (code >= 71 && code <= 77)    { g = @"❄︎"; t = M12L(@"Snowy"); }
+    else if (code >= 80 && code <= 82)    { g = @"☂︎"; t = M12L(@"Showers"); }
+    else if (code == 85 || code == 86)    { g = @"❄︎"; t = M12L(@"Snow showers"); }
+    else if (code >= 95)                  { g = @"⚡︎"; t = M12L(@"Thunderstorm"); }
     if (glyph) *glyph = g;
     if (text) *text = t;
 }
@@ -307,9 +308,9 @@ static NSDictionary *Content(NSString *type) {
         return @{@"glyph": charging ? @"⚡︎" : @"",
                  @"value": [NSString stringWithFormat:@"%d", pct], @"label": @"%",
                  @"progress": @(lv),
-                 @"title": @"Pil",
+                 @"title": M12L(@"Battery"),
                  @"line1": [NSString stringWithFormat:@"%d%%", pct],
-                 @"line2": charging ? @"Şarj oluyor" : (low ? @"Düşük Güç Modu" : @"Şarjda değil"),
+                 @"line2": charging ? M12L(@"Charging") : (low ? M12L(@"Low Power Mode") : M12L(@"Not charging")),
                  @"inline": [NSString stringWithFormat:@"%@%d%%", charging ? @"⚡︎ " : @"", pct]};
     }
 
@@ -324,8 +325,8 @@ static NSDictionary *Content(NSString *type) {
     if ([type isEqualToString:@"weather"]) {
         WeatherRefreshIfNeeded();
         if (!gWeather) {
-            return @{@"glyph": @"☁︎", @"value": @"--°", @"title": @"Hava Durumu",
-                     @"line1": @"--°", @"line2": gWeatherBusy ? @"Yükleniyor…" : @"Veri yok",
+            return @{@"glyph": @"☁︎", @"value": @"--°", @"title": M12L(@"Weather"),
+                     @"line1": @"--°", @"line2": gWeatherBusy ? M12L(@"Loading…") : M12L(@"No data"),
                      @"inline": @"☁︎ --°"};
         }
         NSString *g = nil, *t = nil;
@@ -340,20 +341,20 @@ static NSDictionary *Content(NSString *type) {
     if ([type isEqualToString:@"alarm"]) {
         NSDate *d = NextAlarmDate();
         if (!d) {
-            return @{@"glyph": @"⏰︎", @"value": @"--", @"title": @"Alarm", @"line1": @"Alarm yok", @"line2": @"",
+            return @{@"glyph": @"⏰︎", @"value": @"--", @"title": M12L(@"Alarm"), @"line1": M12L(@"No alarm"), @"line2": @"",
                      @"inline": @"⏰︎ --"};
         }
         NSString *tm = Fmt(@"jmm", d, nil);
         NSString *day = [Fmt(@"EEEE", d, nil) capitalizedString];
-        return @{@"glyph": @"⏰︎", @"value": tm, @"title": @"Alarm", @"line1": tm, @"line2": day,
+        return @{@"glyph": @"⏰︎", @"value": tm, @"title": M12L(@"Alarm"), @"line1": tm, @"line2": day,
                  @"inline": [NSString stringWithFormat:@"⏰︎ %@", tm]};
     }
 
     if ([type isEqualToString:@"music"]) {
         NSString *t = gNPTitle, *a = gNPArtist;
         NSString *in = t.length ? [NSString stringWithFormat:@"♪ %@", t] : @"♪";
-        return @{@"glyph": @"♪", @"value": @"", @"title": @"Müzik",
-                 @"line1": t.length ? t : @"Çalan müzik yok", @"line2": a ?: @"",
+        return @{@"glyph": @"♪", @"value": @"", @"title": M12L(@"Music"),
+                 @"line1": t.length ? t : M12L(@"No music playing"), @"line2": a ?: @"",
                  @"inline": in};
     }
 
@@ -366,10 +367,10 @@ static NSDictionary *Content(NSString *type) {
             double used = total > 0 ? (total - free) / total : 0;
             cached = @{@"glyph": @"", @"value": [NSString stringWithFormat:@"%d", (int)lround(free)], @"label": @"GB",
                        @"progress": @(used),
-                       @"title": @"Depolama",
-                       @"line1": [NSString stringWithFormat:@"%d GB boş", (int)lround(free)],
-                       @"line2": [NSString stringWithFormat:@"Toplam %d GB", (int)lround(total)],
-                       @"inline": [NSString stringWithFormat:@"%d GB boş", (int)lround(free)]};
+                       @"title": M12L(@"Storage"),
+                       @"line1": [NSString stringWithFormat:M12L(@"%d GB free"), (int)lround(free)],
+                       @"line2": [NSString stringWithFormat:M12L(@"Total %d GB"), (int)lround(total)],
+                       @"inline": [NSString stringWithFormat:M12L(@"%d GB free"), (int)lround(free)]};
             cachedAt = [NSDate date];
         }
         return cached;
@@ -381,7 +382,7 @@ static NSDictionary *Content(NSString *type) {
         NSString *city = [[[tz.name componentsSeparatedByString:@"/"] lastObject] stringByReplacingOccurrencesOfString:@"_" withString:@" "];
         NSString *tm = Fmt(@"jmm", now, tz);
         NSInteger diff = ([tz secondsFromGMTForDate:now] - [[NSTimeZone localTimeZone] secondsFromGMTForDate:now]) / 3600;
-        NSString *df = diff == 0 ? @"Aynı saat" : [NSString stringWithFormat:@"%+ld sa", (long)diff];
+        NSString *df = diff == 0 ? M12L(@"Same time") : [NSString stringWithFormat:M12L(@"%+ld h"), (long)diff];
         NSString *abbr = city.length >= 3 ? [[city substringToIndex:3] uppercaseString] : city.uppercaseString;
         return @{@"value": tm, @"label": abbr, @"title": city, @"line1": tm, @"line2": df,
                  @"inline": [NSString stringWithFormat:@"%@ %@", abbr, tm]};
@@ -395,10 +396,10 @@ static NSDictionary *Content(NSString *type) {
         int pct = (int)lround(p * 100.0);
         return @{@"value": [NSString stringWithFormat:@"%d", pct], @"label": @"%",
                  @"progress": @(p),
-                 @"title": @"Yıl",
-                 @"line1": [NSString stringWithFormat:@"%%%d", pct],
-                 @"line2": [NSString stringWithFormat:@"%ld gün kaldı", (long)(len - doy)],
-                 @"inline": [NSString stringWithFormat:@"Yıl %%%d", pct]};
+                 @"title": M12L(@"Year"),
+                 @"line1": [NSString stringWithFormat:M12L(@"%d%%"), pct],
+                 @"line2": [NSString stringWithFormat:M12L(@"%ld days left"), (long)(len - doy)],
+                 @"inline": [NSString stringWithFormat:M12L(@"Year %d%%"), pct]};
     }
 
     if ([type isEqualToString:@"custom"]) {
@@ -816,21 +817,21 @@ static const void *kLookKey = &kLookKey;
         [self addSubview:_handle];
 
         _head = [[UILabel alloc] init];
-        _head.text = @"Kilit Ekranını Özelleştir";
+        _head.text = M12L(@"Customize Lock Screen");
         _head.textColor = [UIColor whiteColor];
         _head.textAlignment = NSTextAlignmentCenter;
         _head.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
         [self addSubview:_head];
 
         _done = [UIButton buttonWithType:UIButtonTypeSystem];
-        [_done setTitle:@"Bitti" forState:UIControlStateNormal];
+        [_done setTitle:M12L(@"Done") forState:UIControlStateNormal];
         _done.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
         [_done setTitleColor:[UIColor colorWithRed:1.0 green:0.84 blue:0.04 alpha:1] forState:UIControlStateNormal];
         [_done addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
         [self addSubview:_done];
 
         _hint = [[UILabel alloc] init];
-        _hint.text = @"Düzenlemek için bir yuvaya dokun, sonra aşağıdan widget seç.";
+        _hint.text = M12L(@"Tap a slot to edit, then pick a widget below.");
         _hint.textColor = [UIColor colorWithWhite:1 alpha:0.6];
         _hint.textAlignment = NSTextAlignmentCenter;
         _hint.font = [UIFont systemFontOfSize:13];
@@ -844,7 +845,7 @@ static const void *kLookKey = &kLookKey;
         [_inlineBtn addTarget:self action:@selector(selectInline) forControlEvents:UIControlEventTouchUpInside];
         [self addSubview:_inlineBtn];
 
-        _modeSeg = [[UISegmentedControl alloc] initWithItems:@[@"Widget'lar", @"Saat"]];
+        _modeSeg = [[UISegmentedControl alloc] initWithItems:@[M12L(@"Widgets"), M12L(@"Clock")]];
         _modeSeg.selectedSegmentIndex = 0;
         [_modeSeg addTarget:self action:@selector(modeChanged:) forControlEvents:UIControlEventValueChanged];
         [self addSubview:_modeSeg];
@@ -861,7 +862,7 @@ static const void *kLookKey = &kLookKey;
         _bar.editing = YES;
         [self addSubview:_bar];
 
-        _seg = [[UISegmentedControl alloc] initWithItems:@[@"4 Küçük", @"2 Geniş", @"Geniş+2", @"2+Geniş"]];
+        _seg = [[UISegmentedControl alloc] initWithItems:@[M12L(@"4 Small"), M12L(@"2 Wide"), M12L(@"Wide+2"), M12L(@"2+Wide")]];
         [_seg addTarget:self action:@selector(layoutChanged:) forControlEvents:UIControlEventValueChanged];
         [self addSubview:_seg];
 
@@ -923,8 +924,8 @@ static const void *kLookKey = &kLookKey;
     _seg.hidden = clock;
     for (UIButton *b in _hits) b.hidden = clock;
     _preview.hidden = !clock;
-    _hint.text = clock ? @"Saatin yazı tipini, kalınlığını, rengini ve boyutunu seç. Değişiklikler anında uygulanır."
-                       : @"Düzenlemek için bir yuvaya dokun, sonra aşağıdan widget seç.";
+    _hint.text = clock ? M12L(@"Pick the clock's font, weight, color and size. Changes apply instantly.")
+                       : M12L(@"Tap a slot to edit, then pick a widget below.");
     if (clock) { [self refreshPreview]; [self rebuildClockList]; }
     else [self rebuildList];
 }
@@ -963,10 +964,10 @@ static const void *kLookKey = &kLookKey;
     for (UIView *v in _list.subviews) [v removeFromSuperview];
     NSMutableArray *ids = [NSMutableArray array];
     NSMutableArray *titles = [NSMutableArray array];
-    [ids addObject:@"none"]; [titles addObject:(_sel == 0 ? @"Yok" : @"Boş")];
+    [ids addObject:@"none"]; [titles addObject:(_sel == 0 ? M12L(@"None") : M12L(@"Empty"))];
     for (NSDictionary *d in M12WidgetCatalog()) {
         if (_sel == 0 && ![d[@"inline"] boolValue]) continue;
-        [ids addObject:d[@"id"]]; [titles addObject:d[@"title"]];
+        [ids addObject:d[@"id"]]; [titles addObject:M12L(d[@"title"])];
     }
     _listIDs = ids;
     NSString *cur = (_sel == 0) ? M12PrefString(@"inlineWidget", @"none") : [M12WidgetBar typeForSlot:_sel];
@@ -997,14 +998,14 @@ static const void *kChipValK = &kChipValK;
     for (UIView *v in _list.subviews) [v removeFromSuperview];
     CGFloat w = self.bounds.size.width - 40, y = 0;
     NSArray *sections = @[
-        @{@"title": @"Yazı Tipi", @"key": @"clockFont", @"def": @"sf",
+        @{@"title": M12L(@"Font"), @"key": @"clockFont", @"def": @"sf",
           @"titles": @[@"SF Pro", @"Rounded", @"New York", @"Compact", @"Mono"],
           @"values": @[@"sf", @"rounded", @"serif", @"condensed", @"mono"]},
-        @{@"title": @"Kalınlık", @"key": @"clockWeight", @"def": @"bold",
-          @"titles": @[@"İnce", @"Hafif", @"Normal", @"Orta", @"Yarı Kalın", @"Kalın", @"Ekstra", @"Siyah"],
+        @{@"title": M12L(@"Weight"), @"key": @"clockWeight", @"def": @"bold",
+          @"titles": @[M12L(@"Thin"), M12L(@"Light"), M12L(@"Regular"), M12L(@"Medium"), M12L(@"Semibold"), M12L(@"Bold"), M12L(@"Heavy"), M12L(@"Black")],
           @"values": @[@"thin", @"light", @"regular", @"medium", @"semibold", @"bold", @"heavy", @"black"]},
-        @{@"title": @"Renk", @"key": @"clockColor", @"def": @"default",
-          @"titles": @[@"Otomatik", @"Beyaz", @"Kırmızı", @"Turuncu", @"Sarı", @"Yeşil", @"Nane", @"Mavi", @"Mor", @"Pembe"],
+        @{@"title": M12L(@"Color"), @"key": @"clockColor", @"def": @"default",
+          @"titles": @[M12L(@"Automatic"), M12L(@"White"), M12L(@"Red"), M12L(@"Orange"), M12L(@"Yellow"), M12L(@"Green"), M12L(@"Mint"), M12L(@"Blue"), M12L(@"Purple"), M12L(@"Pink")],
           @"values": @[@"default", @"white", @"red", @"orange", @"yellow", @"green", @"mint", @"blue", @"purple", @"pink"]}
     ];
     UIColor *gold = [UIColor colorWithRed:1.0 green:0.84 blue:0.04 alpha:1];
@@ -1042,7 +1043,7 @@ static const void *kChipValK = &kChipValK;
 
     // Boyut
     UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(2, y, w, 20)];
-    st.text = @"Boyut";
+    st.text = M12L(@"Size");
     st.textColor = [UIColor colorWithWhite:1 alpha:0.6];
     st.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     [_list addSubview:st];
@@ -1057,7 +1058,7 @@ static const void *kChipValK = &kChipValK;
 
     // Tarih saatin ustunde
     UILabel *dl = [[UILabel alloc] initWithFrame:CGRectMake(2, y + 4, w - 70, 28)];
-    dl.text = @"Tarih saatin üstünde";
+    dl.text = M12L(@"Date Above the Clock");
     dl.textColor = [UIColor whiteColor];
     dl.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
     [_list addSubview:dl];

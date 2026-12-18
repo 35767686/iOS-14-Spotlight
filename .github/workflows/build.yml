@@ -2,35 +2,40 @@ name: Build Modern1218
 
 on:
   push:
-  pull_request:
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: macos-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Find source
+        run: |
+          if [ -f Modern1218.zip ]; then
+            unzip -q Modern1218.zip -d _src
+            echo "SRC=_src/Modern1218" >> "$GITHUB_ENV"
+          elif [ -f Makefile ]; then
+            echo "SRC=." >> "$GITHUB_ENV"
+          else
+            echo "SRC=Modern1218" >> "$GITHUB_ENV"
+          fi
+
+      - name: Install tools
         run: brew install ldid dpkg make
 
       - name: Setup Theos
         run: |
           git clone --recursive --depth=1 https://github.com/theos/theos.git "$HOME/theos"
-          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
-
-      - name: Download iOS SDKs
-        run: |
           git clone --depth=1 https://github.com/theos/sdks.git "$HOME/sdks"
           mkdir -p "$HOME/theos/sdks"
           cp -R "$HOME"/sdks/*.sdk "$HOME/theos/sdks/"
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
 
       - name: Build .deb
-        run: gmake package FINALPACKAGE=1
+        run: cd "$SRC" && gmake package FINALPACKAGE=1
 
-      - name: Upload .deb
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: Modern1218-deb
-          path: packages/*.deb
+          path: ${{ env.SRC }}/packages/*.deb

@@ -25,6 +25,13 @@ Ayarlar -> Modern1218 uzerinden her sey ayarlanabilir.
   calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
 - Kendi AOD ekranindaki saat/tarih artik tam beyaz.
 
+## 4.1.0
+- **iOS 18 Kontrol Merkezi** (Ayarlar > "iOS 18 Control Center", Respring): kucuk kutular daire/hap, buyuk kutular daha yuvarlak,
+  ustte kapatma oku (dokununca kapanir), kutulara dokununca hafif titresim.
+  Console: `CCUIModularControlCenterOverlayViewController bulunamadi` yazarsa ok eklenemedi; `kapatma metodu bulunamadi` yazarsa ok var ama kapatmiyor.
+- **Dil tamamlandi:** Ayarlar sayfasi ve kilit ekrani duzenleme ekrani (widget adlari, hava durumu, pil vb.) tum 12 dilde.
+- build.yml: repoya zip ya da acilmis klasor olarak yuklense de derler.
+
 ## 4.0.0 - Modern1218
 - **Isim:** Modern1216 -> **Modern1218** (paket: com.4nn0y3dd.modern1218). Eski surumu kaldirip yenisini kur; ayarlar sifirlanir.
 - **Dil:** Ayarlar > Language. Varsayilan English. Turkce, Espanol, Francais, Deutsch, Portugues, Russkij, Arabic, Chinese (Simplified),

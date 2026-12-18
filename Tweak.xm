@@ -15,6 +15,7 @@
 #import <strings.h>
 #import "M12Widgets.h"
 #import "M12Library.h"
+#import "M12Lang.h"
 
 static NSString *const kPrefsDomain = @"com.4nn0y3dd.modern1218";
 static CFStringRef const kPrefsNotif = CFSTR("com.4nn0y3dd.modern1218/prefschanged");
@@ -52,6 +53,7 @@ static BOOL     gClockWeightAnim = YES;
 static BOOL     gDockStyle     = NO;   // iOS 16 gibi yuvarlak, yuzen dock
 static BOOL     gCCRound       = YES;  // Kontrol Merkezi kutulari daha yuvarlak
 static BOOL     gSpotRound     = YES;  // Spotlight arama cubugu hap seklinde
+static BOOL     gCC18          = YES;  // iOS 18 tarzi Kontrol Merkezi (yuvarlak kutular + kapatma oku)
 static BOOL     gKeyHaptic     = YES;  // klavye titresimi
 static double   gAnimWeight    = -99;  // saat kalinlik animasyonu sirasinda gecerli kalinlik
 static BOOL     gWeightAnimating = NO;
@@ -144,6 +146,7 @@ static void LoadPrefs(void) {
     gClockWeightAnim = PrefBool(CFSTR("clockWeightAnim"), YES);
     gDockStyle     = PrefBool(CFSTR("dockStyle"), NO);
     gCCRound       = PrefBool(CFSTR("ccRound"), YES);
+    gCC18          = PrefBool(CFSTR("cc18"), YES);
     gSpotRound     = PrefBool(CFSTR("spotlightRound"), YES);
     gKeyHaptic     = PrefBool(CFSTR("keyboardHaptic"), YES);
 }
@@ -153,6 +156,7 @@ static void RefreshBatteryViews(void);
 static void PrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef u) {
     LoadPrefs();
     dispatch_async(dispatch_get_main_queue(), ^{
+        M12LangReload();
         [[NSNotificationCenter defaultCenter] postNotificationName:M12ReloadNotification object:nil];
         [gDateView setNeedsLayout];   // saat / widget ayarlari aninda uygulansin
         RefreshBatteryViews();
@@ -1562,20 +1566,83 @@ static void InitAOD(void) {
 %end
 %end
 
+// iOS 18 Kontrol Merkezi: kapatma oku
+@interface M12CCCloser : NSObject
++ (void)close:(id)sender;
+@end
+@implementation M12CCCloser
++ (void)close:(id)sender {
+    Class k = objc_getClass("SBControlCenterController");
+    id c = nil;
+    SEL si = NSSelectorFromString(@"sharedInstance");
+    if (k && [k respondsToSelector:si]) c = ((id (*)(id, SEL))objc_msgSend)(k, si);
+    SEL a = NSSelectorFromString(@"dismissAnimated:");
+    SEL b = NSSelectorFromString(@"dismissAnimated:completion:");
+    if (c && [c respondsToSelector:a]) ((void (*)(id, SEL, BOOL))objc_msgSend)(c, a, YES);
+    else if (c && [c respondsToSelector:b]) ((void (*)(id, SEL, BOOL, id))objc_msgSend)(c, b, YES, nil);
+    else NSLog(@"[Modern1218] Kontrol Merkezi kapatma metodu bulunamadi");
+}
+@end
+
+static const void *kCCChevKey = &kCCChevKey;
+static UIImpactFeedbackGenerator *gCCGen;
+
 %group CCHooks
 %hook CCUIContentModuleContainerView
 - (void)layoutSubviews {
     %orig;
-    if (!gCCRound) return;
+    if (!gCCRound && !gCC18) return;
     for (NSString *k in @[@"moduleMaterialView", @"_moduleMaterialView"]) {
         id m = SafeValue(self, k);
         if ([m isKindOfClass:[UIView class]]) {
             UIView *mv = (UIView *)m;
-            mv.layer.cornerRadius = 24.0;   // iOS 16 daha yuvarlak kutular
+            CGFloat mn = MIN(mv.bounds.size.width, mv.bounds.size.height);
+            if (gCC18 && mn > 0 && mn <= 90.0) mv.layer.cornerRadius = mn / 2.0;   // kucuk kutular daire / hap
+            else mv.layer.cornerRadius = gCC18 ? 32.0 : 24.0;
             mv.layer.masksToBounds = YES;
             break;
         }
     }
+}
+- (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event {
+    %orig;
+    if (!gCC18) return;
+    if (!gCCGen) gCCGen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [gCCGen impactOccurred];
+}
+%end
+%end
+
+%group CC18Hooks
+%hook CCUIModularControlCenterOverlayViewController
+- (void)viewDidLayoutSubviews {
+    %orig;
+    if (!gCC18) return;
+    UIView *v = [(UIViewController *)self view];
+    UIButton *b = objc_getAssociatedObject(self, kCCChevKey);
+    if (!b) {
+        b = [UIButton buttonWithType:UIButtonTypeCustom];
+        CAShapeLayer *sl = [CAShapeLayer layer];
+        UIBezierPath *p = [UIBezierPath bezierPath];
+        [p moveToPoint:CGPointMake(10, 10)];
+        [p addLineToPoint:CGPointMake(30, 20)];
+        [p addLineToPoint:CGPointMake(50, 10)];
+        sl.path = p.CGPath;
+        sl.strokeColor = [UIColor colorWithWhite:1 alpha:0.55].CGColor;
+        sl.fillColor = nil;
+        sl.lineWidth = 5;
+        sl.lineCap = kCALineCapRound;
+        sl.lineJoin = kCALineJoinRound;
+        [b.layer addSublayer:sl];
+        [b addTarget:[M12CCCloser class] action:@selector(close:) forControlEvents:UIControlEventTouchUpInside];
+        objc_setAssociatedObject(self, kCCChevKey, b, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [v addSubview:b];
+    }
+    CGFloat top = 24;
+    if (@available(iOS 11.0, *)) top = MAX(24, v.safeAreaInsets.top + 6);
+    b.frame = CGRectMake((v.bounds.size.width - 60) / 2.0, top, 60, 30);
+    b.hidden = NO;
+    [v bringSubviewToFront:b];
 }
 %end
 %end
@@ -1900,7 +1967,7 @@ static void BootGuard(void) {
     if (n >= 2) {
         NSLog(@"[Modern1218] onceki acilis tamamlanmadi (cokme?): riskli ozellikler kapatiliyor");
         CFStringRef dom = CFSTR("com.4nn0y3dd.modern1218");
-        for (NSString *k in @[@"appLibrary", @"ccRound", @"dockStyle", @"spotlightRound", @"keyboardHaptic",
+        for (NSString *k in @[@"appLibrary", @"ccRound", @"dockStyle", @"spotlightRound", @"keyboardHaptic", @"cc18",
                               @"hideUnlockText", @"aodClockStyle", @"clockTapPulse", @"batteryInside"]) {
             CFPreferencesSetAppValue((__bridge CFStringRef)k, kCFBooleanFalse, dom);
         }
@@ -1942,6 +2009,8 @@ static void BootGuard(void) {
     InitAOD();
     if (objc_getClass("SBDockView")) { %init(DockHooks); }
     if (objc_getClass("CCUIContentModuleContainerView")) { %init(CCHooks); }
+    if (objc_getClass("CCUIModularControlCenterOverlayViewController")) { %init(CC18Hooks); }
+    else NSLog(@"[Modern1218] CCUIModularControlCenterOverlayViewController bulunamadi (kapatma oku yok)");
     if (objc_getClass("SBUICallToActionLabel")) {
         %init(UnlockHooks);
     }
