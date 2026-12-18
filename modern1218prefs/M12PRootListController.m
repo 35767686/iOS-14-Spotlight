@@ -31,7 +31,7 @@
                 }
             } @catch (NSException *e) {}
         }
-        _specifiers = list;
+        _specifiers = [list mutableCopy];
     }
     return _specifiers;
 }
