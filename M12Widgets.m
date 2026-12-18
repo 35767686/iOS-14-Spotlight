@@ -795,7 +795,7 @@ static const void *kLookKey = &kLookKey;
         _sel = 1;
         _hits = [NSMutableArray array];
 
-        self.layer.cornerRadius = 30.0;
+        self.layer.cornerRadius = 38.0;
         self.layer.masksToBounds = YES;
         self.layer.borderWidth = 0.5;
         self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.18].CGColor;
@@ -819,21 +819,25 @@ static const void *kLookKey = &kLookKey;
         _head = [[UILabel alloc] init];
         _head.text = M12L(@"Customize Lock Screen");
         _head.textColor = [UIColor whiteColor];
-        _head.textAlignment = NSTextAlignmentCenter;
-        _head.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+        _head.textAlignment = NSTextAlignmentLeft;
+        _head.adjustsFontSizeToFitWidth = YES;
+        _head.minimumScaleFactor = 0.7;
+        _head.font = [UIFont systemFontOfSize:20 weight:UIFontWeightBold];
         [self addSubview:_head];
 
         _done = [UIButton buttonWithType:UIButtonTypeSystem];
         [_done setTitle:M12L(@"Done") forState:UIControlStateNormal];
-        _done.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
-        [_done setTitleColor:[UIColor colorWithRed:1.0 green:0.84 blue:0.04 alpha:1] forState:UIControlStateNormal];
+        _done.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+        [_done setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
+        _done.backgroundColor = [UIColor whiteColor];
+        _done.layer.cornerRadius = 17;
         [_done addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
         [self addSubview:_done];
 
         _hint = [[UILabel alloc] init];
         _hint.text = M12L(@"Tap a slot to edit, then pick a widget below.");
         _hint.textColor = [UIColor colorWithWhite:1 alpha:0.6];
-        _hint.textAlignment = NSTextAlignmentCenter;
+        _hint.textAlignment = NSTextAlignmentLeft;
         _hint.font = [UIFont systemFontOfSize:13];
         _hint.numberOfLines = 2;
         [self addSubview:_hint];
@@ -847,6 +851,7 @@ static const void *kLookKey = &kLookKey;
 
         _modeSeg = [[UISegmentedControl alloc] initWithItems:@[M12L(@"Widgets"), M12L(@"Clock")]];
         _modeSeg.selectedSegmentIndex = 0;
+        _modeSeg.tintColor = [UIColor whiteColor];
         [_modeSeg addTarget:self action:@selector(modeChanged:) forControlEvents:UIControlEventValueChanged];
         [self addSubview:_modeSeg];
 
@@ -863,6 +868,7 @@ static const void *kLookKey = &kLookKey;
         [self addSubview:_bar];
 
         _seg = [[UISegmentedControl alloc] initWithItems:@[M12L(@"4 Small"), M12L(@"2 Wide"), M12L(@"Wide+2"), M12L(@"2+Wide")]];
+        _seg.tintColor = [UIColor whiteColor];
         [_seg addTarget:self action:@selector(layoutChanged:) forControlEvents:UIControlEventValueChanged];
         [self addSubview:_seg];
 
@@ -976,14 +982,15 @@ static const void *kLookKey = &kLookKey;
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
         b.frame = CGRectMake(0, y, w, rowH - 6);
         b.tag = i;
-        b.layer.cornerRadius = 12;
+        b.layer.cornerRadius = (rowH - 6) / 2.0;
         b.backgroundColor = [UIColor colorWithWhite:1 alpha:0.10];
         b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
         b.contentEdgeInsets = UIEdgeInsetsMake(0, 16, 0, 16);
         b.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
         BOOL on = [ids[i] isEqualToString:cur];
+        if (on) { b.backgroundColor = [UIColor colorWithWhite:1 alpha:0.24]; b.layer.borderWidth = 1.5; b.layer.borderColor = [UIColor whiteColor].CGColor; }
         [b setTitle:[NSString stringWithFormat:@"%@%@", titles[i], on ? @"   ✓" : @""] forState:UIControlStateNormal];
-        [b setTitleColor:(on ? [UIColor colorWithRed:1.0 green:0.84 blue:0.04 alpha:1] : [UIColor whiteColor]) forState:UIControlStateNormal];
+        [b setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
         [b addTarget:self action:@selector(rowTapped:) forControlEvents:UIControlEventTouchUpInside];
         [_list addSubview:b];
         y += rowH;
@@ -1008,37 +1015,81 @@ static const void *kChipValK = &kChipValK;
           @"titles": @[M12L(@"Automatic"), M12L(@"White"), M12L(@"Red"), M12L(@"Orange"), M12L(@"Yellow"), M12L(@"Green"), M12L(@"Mint"), M12L(@"Blue"), M12L(@"Purple"), M12L(@"Pink")],
           @"values": @[@"default", @"white", @"red", @"orange", @"yellow", @"green", @"mint", @"blue", @"purple", @"pink"]}
     ];
-    UIColor *gold = [UIColor colorWithRed:1.0 green:0.84 blue:0.04 alpha:1];
+    UIColor *gold = [UIColor whiteColor];
+    NSDictionary *swatch = @{@"white": [UIColor whiteColor],
+        @"red": [UIColor colorWithRed:1.0 green:0.27 blue:0.23 alpha:1], @"orange": [UIColor colorWithRed:1.0 green:0.62 blue:0.04 alpha:1],
+        @"yellow": [UIColor colorWithRed:1.0 green:0.84 blue:0.04 alpha:1], @"green": [UIColor colorWithRed:0.19 green:0.82 blue:0.35 alpha:1],
+        @"mint": [UIColor colorWithRed:0.39 green:0.9 blue:0.8 alpha:1], @"blue": [UIColor colorWithRed:0.04 green:0.52 blue:1.0 alpha:1],
+        @"purple": [UIColor colorWithRed:0.75 green:0.35 blue:0.95 alpha:1], @"pink": [UIColor colorWithRed:1.0 green:0.18 blue:0.33 alpha:1]};
+    NSDictionary *fontNames = @{@"rounded": @"ArialRoundedMTBold", @"serif": @"Georgia-Bold", @"condensed": @"AvenirNextCondensed-Bold", @"mono": @"Menlo-Bold"};
     for (NSDictionary *sec in sections) {
+        NSString *key = sec[@"key"];
+        BOOL isFont = [key isEqualToString:@"clockFont"], isColor = [key isEqualToString:@"clockColor"];
+        CGFloat rowH = isFont ? 64 : (isColor ? 46 : 36);
         UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(2, y, w, 20)];
         t.text = sec[@"title"];
         t.textColor = [UIColor colorWithWhite:1 alpha:0.6];
         t.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
         [_list addSubview:t];
-        UIScrollView *row = [[UIScrollView alloc] initWithFrame:CGRectMake(0, y + 22, w, 40)];
+        UIScrollView *row = [[UIScrollView alloc] initWithFrame:CGRectMake(0, y + 24, w, rowH + 4)];
         row.showsHorizontalScrollIndicator = NO;
-        NSString *cur = M12PrefString(sec[@"key"], sec[@"def"]);
+        NSString *cur = M12PrefString(key, sec[@"def"]);
         CGFloat x = 0;
         NSArray *titles = sec[@"titles"], *values = sec[@"values"];
         for (NSUInteger i = 0; i < titles.count; i++) {
             UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
             BOOL on = [values[i] isEqualToString:cur];
-            [b setTitle:titles[i] forState:UIControlStateNormal];
-            b.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-            [b setTitleColor:(on ? [UIColor blackColor] : [UIColor whiteColor]) forState:UIControlStateNormal];
-            b.backgroundColor = on ? gold : [UIColor colorWithWhite:1 alpha:0.12];
-            b.layer.cornerRadius = 12;
-            CGFloat bw = ceil([titles[i] sizeWithAttributes:@{NSFontAttributeName: b.titleLabel.font}].width) + 28;
-            b.frame = CGRectMake(x, 0, bw, 36);
+            CGFloat bw;
+            if (isFont) {   // iOS 18: yazi tipi kutulari
+                bw = 64;
+                b.frame = CGRectMake(x, 0, bw, rowH);
+                b.layer.cornerRadius = 18;
+                b.backgroundColor = [UIColor colorWithWhite:1 alpha:on ? 0.24 : 0.12];
+                b.layer.borderWidth = on ? 2 : 0;
+                b.layer.borderColor = [UIColor whiteColor].CGColor;
+                NSString *fn = fontNames[values[i]];
+                UIFont *fnt = fn ? [UIFont fontWithName:fn size:26] : nil;
+                b.titleLabel.font = fnt ?: [UIFont systemFontOfSize:26 weight:UIFontWeightBold];
+                [b setTitle:@"12" forState:UIControlStateNormal];
+                [b setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+            } else if (isColor) {   // iOS 18: renk daireleri, secili olanin etrafinda halka
+                bw = 44;
+                b.frame = CGRectMake(x, 0, bw, bw);
+                b.layer.cornerRadius = bw / 2;
+                UIColor *c = swatch[values[i]];
+                UIView *dot = [[UIView alloc] initWithFrame:CGRectInset(b.bounds, 5, 5)];
+                dot.userInteractionEnabled = NO;
+                dot.layer.cornerRadius = dot.bounds.size.width / 2;
+                dot.backgroundColor = c ?: [UIColor colorWithWhite:1 alpha:0.22];
+                [b addSubview:dot];
+                if (!c) {   // otomatik / ozel
+                    UILabel *al = [[UILabel alloc] initWithFrame:dot.bounds];
+                    al.text = [values[i] isEqualToString:@"custom"] ? @"#" : @"A";
+                    al.textAlignment = NSTextAlignmentCenter;
+                    al.textColor = [UIColor whiteColor];
+                    al.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
+                    [dot addSubview:al];
+                }
+                b.layer.borderWidth = on ? 2.5 : 0;
+                b.layer.borderColor = [UIColor whiteColor].CGColor;
+            } else {
+                [b setTitle:titles[i] forState:UIControlStateNormal];
+                b.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+                [b setTitleColor:(on ? [UIColor blackColor] : [UIColor whiteColor]) forState:UIControlStateNormal];
+                b.backgroundColor = on ? gold : [UIColor colorWithWhite:1 alpha:0.12];
+                bw = ceil([titles[i] sizeWithAttributes:@{NSFontAttributeName: b.titleLabel.font}].width) + 28;
+                b.frame = CGRectMake(x, 0, bw, rowH);
+                b.layer.cornerRadius = rowH / 2;
+            }
             x += bw + 8;
-            objc_setAssociatedObject(b, kChipKeyK, sec[@"key"], OBJC_ASSOCIATION_COPY_NONATOMIC);
+            objc_setAssociatedObject(b, kChipKeyK, key, OBJC_ASSOCIATION_COPY_NONATOMIC);
             objc_setAssociatedObject(b, kChipValK, values[i], OBJC_ASSOCIATION_COPY_NONATOMIC);
             [b addTarget:self action:@selector(chipTapped:) forControlEvents:UIControlEventTouchUpInside];
             [row addSubview:b];
         }
-        row.contentSize = CGSizeMake(x, 36);
+        row.contentSize = CGSizeMake(x, rowH);
         [_list addSubview:row];
-        y += 72;
+        y += 24 + rowH + 14;
     }
 
     // Boyut
@@ -1051,7 +1102,7 @@ static const void *kChipValK = &kChipValK;
     sl.minimumValue = 0.8; sl.maximumValue = 1.5;
     sl.value = (float)M12PrefDouble(@"clockScale", 1.0);
     sl.continuous = NO;
-    sl.minimumTrackTintColor = gold;
+    sl.minimumTrackTintColor = [UIColor whiteColor];
     [sl addTarget:self action:@selector(scaleChanged:) forControlEvents:UIControlEventValueChanged];
     [_list addSubview:sl];
     y += 64;
@@ -1064,7 +1115,7 @@ static const void *kChipValK = &kChipValK;
     [_list addSubview:dl];
     UISwitch *sw = [[UISwitch alloc] init];
     sw.on = M12PrefBool(@"clockDateAbove", YES);
-    sw.onTintColor = gold;
+    sw.onTintColor = [UIColor colorWithRed:0.19 green:0.82 blue:0.35 alpha:1];
     sw.frame = CGRectMake(w - sw.frame.size.width, y + 2, sw.frame.size.width, sw.frame.size.height);
     [sw addTarget:self action:@selector(dateAboveChanged:) forControlEvents:UIControlEventValueChanged];
     [_list addSubview:sw];
@@ -1105,9 +1156,9 @@ static const void *kChipValK = &kChipValK;
     CGFloat top = 20;
     _handle.frame = CGRectMake((W - 40) / 2, 8, 40, 5);
     _grab.frame = CGRectMake(0, 0, W, 54);
-    _head.frame = CGRectMake(60, top, W - 120, 28);
-    _done.frame = CGRectMake(W - 80, top - 2, 70, 32);
-    _hint.frame = CGRectMake(24, top + 32, W - 48, 36);
+    _head.frame = CGRectMake(26, top, W - 130, 30);
+    _done.frame = CGRectMake(W - 26 - 76, top - 2, 76, 34);
+    _hint.frame = CGRectMake(26, top + 34, W - 52, 36);
     _modeSeg.frame = CGRectMake(20, top + 74, W - 40, 32);
     _inlineBtn.frame = CGRectMake(20, top + 122, W - 40, 44);
 

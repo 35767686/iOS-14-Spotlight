@@ -1198,7 +1198,7 @@
 			<key>key</key>
 			<string>libSearchRadius</string>
 			<key>max</key>
-			<real>20.0</real>
+			<real>19.0</real>
 			<key>min</key>
 			<real>0.0</real>
 			<key>showValue</key>
@@ -1224,11 +1224,55 @@
 			<key>key</key>
 			<string>libSearchAlpha</string>
 			<key>max</key>
-			<real>0.5</real>
+			<real>0.6</real>
 			<key>min</key>
-			<real>0.05</real>
+			<real>0.0</real>
 			<key>showValue</key>
 			<true/>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.4nn0y3dd.modern1218/prefschanged</string>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<string>auto</string>
+			<key>defaults</key>
+			<string>com.4nn0y3dd.modern1218</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>libSearchColor</string>
+			<key>label</key>
+			<string>Search Bar Tint Color</string>
+			<key>validTitles</key>
+			<array>
+				<string>Automatic (matches wallpaper)</string>
+				<string>White</string>
+				<string>Black</string>
+				<string>Red</string>
+				<string>Orange</string>
+				<string>Yellow</string>
+				<string>Green</string>
+				<string>Mint</string>
+				<string>Blue</string>
+				<string>Purple</string>
+				<string>Pink</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<string>auto</string>
+				<string>white</string>
+				<string>black</string>
+				<string>red</string>
+				<string>orange</string>
+				<string>yellow</string>
+				<string>green</string>
+				<string>mint</string>
+				<string>blue</string>
+				<string>purple</string>
+				<string>pink</string>
+			</array>
 		</dict>
 		<dict>
 			<key>PostNotification</key>

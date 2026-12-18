@@ -15,6 +15,17 @@ static BOOL gInteractive;
 static UIVisualEffectView *gBackdrop;      // sabit duran bulanik arka plan (kitaplik acildikca belirir)
 static BOOL gLibLight;                     // duvar kagidi acik renkli mi (yazilar koyulasir)
 static BOOL gLibAdaptive = YES;
+static NSString *gLibSearchColorName = @"auto";
+static UIColor *M12SearchTintColor(BOOL light, BOOL blackBias) {
+    NSDictionary *m = @{@"white": [UIColor whiteColor], @"black": [UIColor blackColor],
+                        @"red": [UIColor colorWithRed:1.0 green:0.27 blue:0.23 alpha:1], @"orange": [UIColor colorWithRed:1.0 green:0.62 blue:0.04 alpha:1],
+                        @"yellow": [UIColor colorWithRed:1.0 green:0.84 blue:0.04 alpha:1], @"green": [UIColor colorWithRed:0.19 green:0.82 blue:0.35 alpha:1],
+                        @"mint": [UIColor colorWithRed:0.39 green:0.9 blue:0.8 alpha:1], @"blue": [UIColor colorWithRed:0.04 green:0.52 blue:1.0 alpha:1],
+                        @"purple": [UIColor colorWithRed:0.75 green:0.35 blue:0.95 alpha:1], @"pink": [UIColor colorWithRed:1.0 green:0.18 blue:0.33 alpha:1]};
+    UIColor *c = m[gLibSearchColorName];
+    if (c) return c;
+    return (light || blackBias) ? [UIColor blackColor] : [UIColor whiteColor];
+}
 static CGFloat gLibBlurRadius = 30, gLibTintWhite = 0, gLibTintBlack = 0, gLibCardTint = 0.20, gLibSearchRadius = 10, gLibSearchAlpha = 0.22;
 
 static double M12LibPref(CFStringRef key, double def) {
@@ -478,8 +489,14 @@ static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
     gLibTintBlack   = MIN(MAX(M12LibPref(CFSTR("libTintBlack"), 0), 0), 0.8);
     gLibCardTint    = MIN(MAX(M12LibPref(CFSTR("libCardTint"), 0.20), 0), 0.8);
     gLibSearchRadius = MIN(MAX(M12LibPref(CFSTR("libSearchRadius"), 10), 0), 20);
-    gLibSearchAlpha = MIN(MAX(M12LibPref(CFSTR("libSearchAlpha"), 0.22), 0.03), 0.6);
+    gLibSearchAlpha = MIN(MAX(M12LibPref(CFSTR("libSearchAlpha"), 0.22), 0.0), 0.6);
     gLibAdaptive    = M12LibPref(CFSTR("libAdaptive"), 1) > 0.5;
+    {   // arama cubugu tint rengi (auto = duvar kagidina gore beyaz/siyah)
+        CFPropertyListRef v = CFPreferencesCopyAppValue(CFSTR("libSearchColor"), CFSTR("com.4nn0y3dd.modern1218"));
+        NSString *n = v ? CFBridgingRelease(v) : @"auto";
+        if (![n isKindOfClass:[NSString class]]) n = @"auto";
+        gLibSearchColorName = n;
+    }
     gLibLight = gLibAdaptive ? M12WallpaperIsLight() : NO;      // ana ekran hala gorunurken olc
 
     UIScrollView *sv = M12FindIconScroll(window, 0);
@@ -588,11 +605,12 @@ static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
         {
             UIVisualEffect *se = M12CustomBlur(20, nil, 0, 1.4, UIBlurEffectStyleLight);
             _searchBG = [[UIVisualEffectView alloc] initWithEffect:se];
-            _searchBG.alpha = M12IsCustomBlur(se) ? 1.0 : 0.5;
+            _searchBG.alpha = [self searchBlurAlpha];
             _searchBG.userInteractionEnabled = NO;
             _searchBG.layer.masksToBounds = YES;
-            if (gLibLight) M12AddTint(_searchBG, [UIColor blackColor], MIN(gLibSearchAlpha * 0.5, 0.3));
-            else M12AddTint(_searchBG, gLibTintBlack > gLibTintWhite ? [UIColor blackColor] : [UIColor whiteColor], gLibSearchAlpha);
+            BOOL autoC = [gLibSearchColorName isEqualToString:@"auto"];
+            CGFloat sa = (autoC && gLibLight) ? MIN(gLibSearchAlpha * 0.5, 0.3) : gLibSearchAlpha;   // renk secildiyse yogunluk aynen
+            M12AddTint(_searchBG, M12SearchTintColor(gLibLight, gLibTintBlack > gLibTintWhite), sa);
             [self addSubview:_searchBG];
         }
         _search.textColor = M12LibText(1.0);
@@ -628,6 +646,12 @@ static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
 }
 
 // iOS 14: durgunken ortada buyutec + "Uygulama Kitapligi"; dokununca solda buyutec + ayni yazi
+// Arama cubugu: ayar 0 ise ne bulanik ne tint kalir; ayar arttikca once bulaniklik, sonra tint belirginlesir
+- (CGFloat)searchBlurAlpha {
+    CGFloat k = MIN(gLibSearchAlpha / 0.25, 1.0);
+    return k * (M12IsCustomBlur(_searchBG.effect) ? 1.0 : 0.5);
+}
+
 - (void)updatePlaceholder {
     UIColor *dim = M12LibText(0.62);
     UIImageView *mag = [[UIImageView alloc] initWithImage:M12MagnifierImage(16, dim)];
@@ -976,7 +1000,7 @@ static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
         blur.alpha = 0;
         self->_scroll.alpha = 1;
         self->_search.alpha = 1;
-        self->_searchBG.alpha = M12IsCustomBlur(self->_searchBG.effect) ? 1.0 : 0.5;
+        self->_searchBG.alpha = [self searchBlurAlpha];
         self->_hint.alpha = 1;
         self->_dots.alpha = 1;
     } completion:^(BOOL f) { [p removeFromSuperview]; }];
