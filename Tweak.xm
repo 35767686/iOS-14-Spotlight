@@ -1968,7 +1968,8 @@ static void M12RefreshLegacyBattery(void) {
 }
 - (void)layoutSubviews {
     %orig;
-    if (gBatteryInside && self.alpha > 0.001) self.alpha = 0;
+    UIView *sv = (UIView *)self;
+    if (gBatteryInside && sv.alpha > 0.001) sv.alpha = 0;
 }
 %end
 %end
