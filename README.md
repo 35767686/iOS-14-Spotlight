@@ -25,6 +25,9 @@ Ayarlar -> Modern1218 uzerinden her sey ayarlanabilir.
   calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
 - Kendi AOD ekranindaki saat/tarih artik tam beyaz.
 
+## 4.4.3
+- Kontrol Merkezi (log'a gore): materyal gorunumu olmayan kutular artik kendisi yuvarlaniyor; icerik %88 kucultulup uste tasiniyor; ok/kaydirma konumu log'a yaziliyor.
+
 ## 4.4.2
 - Kontrol Merkezi: sinif adina bagimli olmayan yedek ok (SBControlCenterWindow/CCUI penceresi tespit edilince eklenir) + log.
 

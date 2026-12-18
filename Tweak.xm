@@ -1633,17 +1633,24 @@ static UIView *M12FindMaterial(UIView *root, int depth) {
         if ([m isKindOfClass:[UIView class]]) { mv = (UIView *)m; break; }
     }
     if (!mv) mv = M12FindMaterial((UIView *)self, 0);
+    UIView *me = (UIView *)self;
+    if (me.bounds.size.width < 20) return;   // henuz yerlesmemis
     static BOOL logged;
     if (!logged) {
         logged = YES;
-        NSMutableString *o = [NSMutableString string]; M12DumpTree((UIView *)self, 0, 3, o);
-        M12Dbg(@"CC kutusu: %@ materyal=%@ agac:%@", NSStringFromClass([self class]), mv ? NSStringFromClass([mv class]) : @"YOK", o);
+        NSMutableString *o = [NSMutableString string]; M12DumpTree(me, 0, 5, o);
+        M12Dbg(@"CC kutusu: %@ %@ materyal=%@ agac:%@", NSStringFromClass([self class]), NSStringFromCGRect(me.frame), mv ? NSStringFromClass([mv class]) : @"YOK", o);
     }
-    if (!mv) return;
-    CGFloat mn = MIN(mv.bounds.size.width, mv.bounds.size.height);
-    if (gCC18 && mn > 0 && mn <= 90.0) mv.layer.cornerRadius = mn / 2.0;   // kucuk kutular daire / hap
-    else mv.layer.cornerRadius = gCC18 ? 32.0 : 24.0;
-    mv.layer.masksToBounds = YES;
+    // materyal bulunamazsa kutunun kendisini yuvarla (log: iOS 12'de ic gorunumler duz UIView)
+    UIView *tgt = mv ?: me;
+    CGFloat mn = MIN(tgt.bounds.size.width, tgt.bounds.size.height);
+    if (mn <= 0) return;
+    if (gCC18 && mn <= 90.0) tgt.layer.cornerRadius = mn / 2.0;   // kucuk kutular daire / hap
+    else tgt.layer.cornerRadius = gCC18 ? 32.0 : 24.0;
+    tgt.layer.masksToBounds = YES;
+    if (!mv) {
+        for (UIView *s in me.subviews) { s.layer.cornerRadius = tgt.layer.cornerRadius; s.layer.masksToBounds = YES; }
+    }
 }
 - (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event {
     %orig;
@@ -1697,6 +1704,25 @@ static BOOL gCCChevronByClass = NO;
     b.frame = CGRectMake((v.bounds.size.width - 60) / 2.0, top, 60, 30);
     b.hidden = NO;
     [v bringSubviewToFront:b];
+    // iOS 18 gibi: icerik biraz kucuk ve ustte. Mevcut donusumu sifirlayip gercek yerlesimi olc.
+    UIView *sc = nil;
+    for (UIView *s in v.subviews) if ([NSStringFromClass([s class]) isEqualToString:@"CCUIScrollView"]) { sc = s; break; }
+    if (sc && v.bounds.size.height > 100) {
+        UIView *coll = nil;
+        for (UIView *s in sc.subviews) { for (UIView *t in s.subviews) if ([NSStringFromClass([t class]) rangeOfString:@"ModuleCollection"].location != NSNotFound) { coll = t; break; } if (coll) break; }
+        sc.transform = CGAffineTransformIdentity;
+        if (coll) {
+            CGRect cf = [coll convertRect:coll.bounds toView:v];
+            CGFloat s = 0.88, cy = CGRectGetMidY(sc.frame);
+            CGFloat target = top + 46;
+            CGFloat ty = target - cy - (cf.origin.y - cy) * s;
+            sc.transform = CGAffineTransformTranslate(CGAffineTransformMakeScale(s, s), 0, ty / s);
+            static BOOL lg2;
+            if (!lg2) { lg2 = YES; M12Dbg(@"CC kaydirma: kolleksiyon=%@ scroll=%@ ty=%.1f", NSStringFromCGRect(cf), NSStringFromCGRect(sc.frame), ty); }
+        }
+    }
+    static BOOL lg3;
+    if (!lg3) { lg3 = YES; M12Dbg(@"CC ok: frame=%@ superview=%@ hidden=%d", NSStringFromCGRect(b.frame), NSStringFromClass([b.superview class]), b.hidden); }
 }
 %end
 %end
