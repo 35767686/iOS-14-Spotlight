@@ -1022,6 +1022,63 @@ static const void *kChipValK = &kChipValK;
         @"mint": [UIColor colorWithRed:0.39 green:0.9 blue:0.8 alpha:1], @"blue": [UIColor colorWithRed:0.04 green:0.52 blue:1.0 alpha:1],
         @"purple": [UIColor colorWithRed:0.75 green:0.35 blue:0.95 alpha:1], @"pink": [UIColor colorWithRed:1.0 green:0.18 blue:0.33 alpha:1]};
     NSDictionary *fontNames = @{@"rounded": @"ArialRoundedMTBold", @"serif": @"Georgia-Bold", @"condensed": @"AvenirNextCondensed-Bold", @"mono": @"Menlo-Bold"};
+    // iOS 18 tarzi: hazir saat stilleri (kadranlar). Dokununca font / kalinlik / renk / boyut birlikte uygulanir.
+    {
+        NSArray *presets = @[
+            @{@"n": @"Classic", @"f": @"sf", @"w": @"bold", @"c": @"default", @"s": @1.0},
+            @{@"n": @"Slim", @"f": @"sf", @"w": @"thin", @"c": @"default", @"s": @1.0},
+            @{@"n": @"Rounded", @"f": @"rounded", @"w": @"bold", @"c": @"default", @"s": @1.0},
+            @{@"n": @"Editorial", @"f": @"serif", @"w": @"semibold", @"c": @"white", @"s": @1.0},
+            @{@"n": @"Compact", @"f": @"condensed", @"w": @"heavy", @"c": @"default", @"s": @1.15},
+            @{@"n": @"Mono", @"f": @"mono", @"w": @"medium", @"c": @"mint", @"s": @1.0},
+            @{@"n": @"Sunset", @"f": @"rounded", @"w": @"heavy", @"c": @"orange", @"s": @1.1},
+            @{@"n": @"Ocean", @"f": @"sf", @"w": @"light", @"c": @"blue", @"s": @1.1}];
+        UILabel *st0 = [[UILabel alloc] initWithFrame:CGRectMake(2, y, w, 20)];
+        st0.text = M12L(@"Clock Style");
+        st0.textColor = [UIColor colorWithWhite:1 alpha:0.6];
+        st0.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+        [_list addSubview:st0];
+        UIScrollView *pr = [[UIScrollView alloc] initWithFrame:CGRectMake(0, y + 24, w, 92)];
+        pr.showsHorizontalScrollIndicator = NO;
+        CGFloat px = 0;
+        NSDictionary *fnm = @{@"rounded": @"ArialRoundedMTBold", @"serif": @"Georgia-Bold", @"condensed": @"AvenirNextCondensed-Bold", @"mono": @"Menlo-Bold"};
+        NSDictionary *wts = @{@"thin": @(UIFontWeightThin), @"light": @(UIFontWeightLight), @"regular": @(UIFontWeightRegular), @"medium": @(UIFontWeightMedium), @"semibold": @(UIFontWeightSemibold), @"bold": @(UIFontWeightBold), @"heavy": @(UIFontWeightHeavy), @"black": @(UIFontWeightBlack)};
+        NSDictionary *cols = @{@"white": [UIColor whiteColor], @"orange": [UIColor colorWithRed:1.0 green:0.62 blue:0.04 alpha:1], @"mint": [UIColor colorWithRed:0.39 green:0.9 blue:0.8 alpha:1], @"blue": [UIColor colorWithRed:0.04 green:0.52 blue:1.0 alpha:1]};
+        for (NSUInteger i = 0; i < presets.count; i++) {
+            NSDictionary *p = presets[i];
+            BOOL on = [M12PrefString(@"clockFont", @"sf") isEqualToString:p[@"f"]] && [M12PrefString(@"clockWeight", @"bold") isEqualToString:p[@"w"]]
+                   && [M12PrefString(@"clockColor", @"default") isEqualToString:p[@"c"]] && fabs(M12PrefDouble(@"clockScale", 1.0) - [p[@"s"] doubleValue]) < 0.03;
+            UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+            b.frame = CGRectMake(px, 0, 104, 88);
+            b.layer.cornerRadius = 20;
+            b.backgroundColor = [UIColor colorWithWhite:1 alpha:on ? 0.24 : 0.12];
+            b.layer.borderWidth = on ? 2 : 0;
+            b.layer.borderColor = [UIColor whiteColor].CGColor;
+            UILabel *tm = [[UILabel alloc] initWithFrame:CGRectMake(0, 10, 104, 44)];
+            tm.userInteractionEnabled = NO;
+            tm.text = @"9:41";
+            tm.textAlignment = NSTextAlignmentCenter;
+            NSString *fn = fnm[p[@"f"]];
+            UIFont *pf = fn ? [UIFont fontWithName:fn size:32] : nil;
+            tm.font = pf ?: [UIFont systemFontOfSize:32 weight:(UIFontWeight)[wts[p[@"w"]] doubleValue]];
+            tm.textColor = cols[p[@"c"]] ?: [UIColor whiteColor];
+            [b addSubview:tm];
+            UILabel *nm = [[UILabel alloc] initWithFrame:CGRectMake(0, 60, 104, 18)];
+            nm.userInteractionEnabled = NO;
+            nm.text = M12L(p[@"n"]);
+            nm.textAlignment = NSTextAlignmentCenter;
+            nm.textColor = [UIColor colorWithWhite:1 alpha:0.75];
+            nm.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+            [b addSubview:nm];
+            objc_setAssociatedObject(b, kChipValK, p, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [b addTarget:self action:@selector(presetTapped:) forControlEvents:UIControlEventTouchUpInside];
+            [pr addSubview:b];
+            px += 104 + 10;
+        }
+        pr.contentSize = CGSizeMake(px, 88);
+        [_list addSubview:pr];
+        y += 24 + 88 + 16;
+    }
     for (NSDictionary *sec in sections) {
         NSString *key = sec[@"key"];
         BOOL isFont = [key isEqualToString:@"clockFont"], isColor = [key isEqualToString:@"clockColor"];
@@ -1122,6 +1179,18 @@ static const void *kChipValK = &kChipValK;
     y += 48;
 
     _list.contentSize = CGSizeMake(w, y);
+}
+
+- (void)presetTapped:(UIButton *)b {
+    [self tick];
+    NSDictionary *p = objc_getAssociatedObject(b, kChipValK);
+    if (![p isKindOfClass:[NSDictionary class]]) return;
+    M12PrefSet(@"clockFont", p[@"f"]);
+    M12PrefSet(@"clockWeight", p[@"w"]);
+    M12PrefSet(@"clockColor", p[@"c"]);
+    M12PrefSet(@"clockScale", p[@"s"]);
+    [self rebuildClockList];
+    [self refreshPreview];
 }
 
 - (void)chipTapped:(UIButton *)b {

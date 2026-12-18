@@ -93,6 +93,28 @@ static double PrefDouble(CFStringRef key, double def) {
     return r;
 }
 
+// Teshis: Console yerine dosyaya da yazar (Filza ile /var/mobile/Library/Modern1218-log.txt)
+static void M12Dbg(NSString *fmt, ...) NS_FORMAT_FUNCTION(1, 2);
+static void M12Dbg(NSString *fmt, ...) {
+    va_list ap; va_start(ap, fmt);
+    NSString *s = [[NSString alloc] initWithFormat:fmt arguments:ap];
+    va_end(ap);
+    NSLog(@"[Modern1218] %@", s);
+    NSString *p = @"/var/mobile/Library/Modern1218-log.txt";
+    NSDictionary *at = [[NSFileManager defaultManager] attributesOfItemAtPath:p error:nil];
+    if ([at fileSize] > 300000) [[NSFileManager defaultManager] removeItemAtPath:p error:nil];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:p]) [@"" writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:p];
+    [h seekToEndOfFile];
+    [h writeData:[[NSString stringWithFormat:@"%@ %@\n", [NSDate date], s] dataUsingEncoding:NSUTF8StringEncoding]];
+    [h closeFile];
+}
+static void M12DumpTree(UIView *v, int d, int maxd, NSMutableString *out) {
+    if (out.length > 9000) return;
+    [out appendFormat:@"\n%*s%@ %@ a=%.2f h=%d", d * 2, "", NSStringFromClass([v class]), NSStringFromCGRect(v.frame), v.alpha, v.hidden];
+    if (d < maxd) for (UIView *s in v.subviews) M12DumpTree(s, d + 1, maxd, out);
+}
+
 static BOOL PrefBool(CFStringRef key, BOOL def) {
     BOOL r = def;
     CFPropertyListRef v = PrefCopy(key);
@@ -1581,7 +1603,7 @@ static void InitAOD(void) {
     SEL b = NSSelectorFromString(@"dismissAnimated:completion:");
     if (c && [c respondsToSelector:a]) ((void (*)(id, SEL, BOOL))objc_msgSend)(c, a, YES);
     else if (c && [c respondsToSelector:b]) ((void (*)(id, SEL, BOOL, id))objc_msgSend)(c, b, YES, nil);
-    else NSLog(@"[Modern1218] Kontrol Merkezi kapatma metodu bulunamadi");
+    else M12Dbg(@"Kontrol Merkezi kapatma metodu bulunamadi (kontrolcu=%@)", c);
 }
 @end
 
@@ -1612,7 +1634,11 @@ static UIView *M12FindMaterial(UIView *root, int depth) {
     }
     if (!mv) mv = M12FindMaterial((UIView *)self, 0);
     static BOOL logged;
-    if (!logged) { logged = YES; NSLog(@"[Modern1218] CC kutusu: %@ materyal=%@", NSStringFromClass([self class]), mv ? NSStringFromClass([mv class]) : @"YOK"); }
+    if (!logged) {
+        logged = YES;
+        NSMutableString *o = [NSMutableString string]; M12DumpTree((UIView *)self, 0, 3, o);
+        M12Dbg(@"CC kutusu: %@ materyal=%@ agac:%@", NSStringFromClass([self class]), mv ? NSStringFromClass([mv class]) : @"YOK", o);
+    }
     if (!mv) return;
     CGFloat mn = MIN(mv.bounds.size.width, mv.bounds.size.height);
     if (gCC18 && mn > 0 && mn <= 90.0) mv.layer.cornerRadius = mn / 2.0;   // kucuk kutular daire / hap
@@ -1639,7 +1665,11 @@ static UIView *M12FindMaterial(UIView *root, int depth) {
     if (!gCC18) return;
     UIView *v = [(UIViewController *)self view];
     static BOOL logged;
-    if (!logged) { logged = YES; NSLog(@"[Modern1218] CC ekrani: %@ %@", NSStringFromClass([v class]), NSStringFromCGRect(v.bounds)); }
+    if (!logged) {
+        logged = YES;
+        NSMutableString *o = [NSMutableString string]; M12DumpTree(v, 0, 4, o);
+        M12Dbg(@"CC ekrani: %@ %@ agac:%@", NSStringFromClass([v class]), NSStringFromCGRect(v.bounds), o);
+    }
     UIButton *b = objc_getAssociatedObject(self, kCCChevKey);
     if (!b) {
         b = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -2009,8 +2039,8 @@ static void InitBattery(BOOL isSB) {
 
 static void InitCCGroups(void) {
     static BOOL a, b;
-    if (!a && objc_getClass("CCUIContentModuleContainerView")) { a = YES; %init(CCHooks); NSLog(@"[Modern1218] Kontrol Merkezi kutu hook'u kuruldu"); }
-    if (!b && objc_getClass("CCUIModularControlCenterOverlayViewController")) { b = YES; %init(CC18Hooks); NSLog(@"[Modern1218] Kontrol Merkezi ok hook'u kuruldu"); }
+    if (!a && objc_getClass("CCUIContentModuleContainerView")) { a = YES; %init(CCHooks); M12Dbg(@"Kontrol Merkezi kutu hook'u kuruldu"); }
+    if (!b && objc_getClass("CCUIModularControlCenterOverlayViewController")) { b = YES; %init(CC18Hooks); M12Dbg(@"Kontrol Merkezi ok hook'u kuruldu"); }
     static BOOL logged;
     if (!logged && !(a && b)) {
         logged = YES;
@@ -2020,7 +2050,9 @@ static void InitCCGroups(void) {
         NSMutableArray *names = [NSMutableArray array];
         for (int i = 0; i < n; i++) { const char *c = class_getName(cl[i]); if (!strncmp(c, "CCUI", 4)) [names addObject:@(c)]; }
         free(cl);
-        NSLog(@"[Modern1218] CC siniflari (%lu): %@", (unsigned long)names.count, [names componentsJoinedByString:@" "]);
+        M12Dbg(@"CC siniflari (%lu): %@", (unsigned long)names.count, [names componentsJoinedByString:@" "]);
+        for (NSString *cn in @[@"SBControlCenterController", @"SBControlCenterViewController", @"CCUIModularControlCenterOverlayViewController", @"CCUIControlCenterViewController", @"CCUIContentModuleContainerView", @"CCUIRoundButton", @"CCUIControlCenterPageContainerViewController", @"SBControlCenterWindow"])
+            M12Dbg(@"  sinif %@ : %@", cn, objc_getClass(cn.UTF8String) ? @"VAR" : @"YOK");
     }
 }
 
@@ -2077,6 +2109,7 @@ static void BootGuard(void) {
     HookGestureMethods();
     InitAOD();
     if (objc_getClass("SBDockView")) { %init(DockHooks); }
+    M12Dbg(@"Modern1218 yuklendi, islem=%@ cc18=%d", [[NSProcessInfo processInfo] processName], gCC18);
     InitCCGroups();   // Kontrol Merkezi sinifi gec yuklenebilir: simdi + her yeni bundle yuklendiginde dene
     [[NSNotificationCenter defaultCenter] addObserverForName:NSBundleDidLoadNotification object:nil queue:[NSOperationQueue mainQueue]
                                                   usingBlock:^(NSNotification *n) { InitCCGroups(); }];

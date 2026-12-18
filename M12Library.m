@@ -89,6 +89,7 @@ static UIColor *M12AvgColor(UIImage *img) {
 }
 static const void *kAppKey = &kAppKey;
 static const void *kGroupKey = &kGroupKey;
+static const void *kEdgeKey2 = &kEdgeKey2;
 
 #pragma mark - Ana ekrani gizle / goster
 
@@ -907,13 +908,18 @@ static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
     [self addSubview:shade];
     _popup = shade;
 
-    UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:M12CustomBlur(MAX(gLibBlurRadius, 40), nil, 0, 1.5, UIBlurEffectStyleLight)];
+    // Akici olsun diye: blur gorunumunun alpha'si degil, efekti animasyonlanir (Apple'in destekledigi yol); tint ayri katman
+    UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:nil];
     blur.frame = shade.bounds;
     blur.userInteractionEnabled = NO;
-    blur.alpha = 0;
-    M12AddTint(blur, gLibTintBlack > gLibTintWhite ? [UIColor blackColor] : [UIColor whiteColor], MAX(gLibTintWhite, gLibTintBlack) + (gLibLight ? 0.18 : 0.10));
     [shade addSubview:blur];
     _popupBlur = blur;
+    UIView *tintV = [[UIView alloc] initWithFrame:shade.bounds];
+    tintV.userInteractionEnabled = NO;
+    tintV.backgroundColor = [(gLibTintBlack > gLibTintWhite ? [UIColor blackColor] : [UIColor whiteColor]) colorWithAlphaComponent:MIN(MAX(gLibTintWhite, gLibTintBlack) + (gLibLight ? 0.18 : 0.10), 0.9)];
+    tintV.alpha = 0;
+    [shade addSubview:tintV];
+    objc_setAssociatedObject(shade, kEdgeKey2, tintV, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     CGFloat cellW = (W - 30) / 4.0;
     CGFloat icon = MIN(60, cellW - 14);
@@ -962,22 +968,20 @@ static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
     }
     _popupIcons = icons; _popupLabels = labels; _popupStart = starts;
 
-    // kitaplik soluklasir, bulanik sayfa gelir, ikonlar yay hareketiyle yerine oturur (video: ~0.45 sn)
-    [UIView animateWithDuration:0.30 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
-        blur.alpha = 1;
-        self->_scroll.alpha = 0;
-        self->_search.alpha = 0;
-        self->_searchBG.alpha = 0;
-        self->_hint.alpha = 0;
-        self->_dots.alpha = 0;
-    } completion:nil];
-    [UIView animateWithDuration:0.28 delay:0.10 options:UIViewAnimationOptionCurveEaseOut animations:^{ t.alpha = 1; } completion:nil];
+    // tek bir yay hareketi: ikonlar karttan yerine; arkada efekt acilir (video: ~0.45 sn). Kitaplik gizlenir ama alpha animasyonu yok.
+    [UIView animateWithDuration:0.34 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+        blur.effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleLight];
+        tintV.alpha = 1;
+        t.alpha = 1;
+    } completion:^(BOOL f) {
+        if (self->_popup == shade) { self->_scroll.hidden = YES; self->_search.hidden = YES; self->_searchBG.hidden = YES; self->_hint.hidden = YES; self->_dots.hidden = YES; }
+    }];
     for (NSUInteger i = 0; i < icons.count; i++) {
         UIView *ib = icons[i], *lab = labels[i];
-        [UIView animateWithDuration:0.5 delay:0.012 * MIN(i, (NSUInteger)12) usingSpringWithDamping:0.84 initialSpringVelocity:0.2 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+        [UIView animateWithDuration:0.52 delay:0 usingSpringWithDamping:0.9 initialSpringVelocity:0.0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
             ib.transform = CGAffineTransformIdentity;
         } completion:nil];
-        [UIView animateWithDuration:0.25 delay:0.18 options:UIViewAnimationOptionAllowUserInteraction animations:^{ lab.alpha = 1; } completion:nil];
+        [UIView animateWithDuration:0.22 delay:0.16 options:UIViewAnimationOptionAllowUserInteraction animations:^{ lab.alpha = 1; } completion:nil];
     }
 }
 
@@ -987,22 +991,19 @@ static CGAffineTransform M12FromRect(CGRect s, UIView *target) {
     NSArray *icons = _popupIcons, *labels = _popupLabels, *starts = _popupStart;
     UIVisualEffectView *blur = _popupBlur;
     UILabel *t = _popupTitle;
+    UIView *tintV = objc_getAssociatedObject(p, kEdgeKey2);
     _popup = nil; _popupBlur = nil; _popupTitle = nil; _popupIcons = nil; _popupLabels = nil; _popupStart = nil;
     p.userInteractionEnabled = NO;
+    // kitaplik hemen geri gorunur (altta, blur'un arkasinda), sonra blur kalkarken ikonlar karta toplanir
+    _scroll.hidden = NO; _search.hidden = NO; _searchBG.hidden = NO; _hint.hidden = NO; _dots.hidden = NO;
     [UIView animateWithDuration:0.12 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
         for (UIView *l in labels) l.alpha = 0;
         t.alpha = 0;
     } completion:nil];
-    [UIView animateWithDuration:0.30 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+    [UIView animateWithDuration:0.34 delay:0 usingSpringWithDamping:1.0 initialSpringVelocity:0 options:0 animations:^{
         for (NSUInteger i = 0; i < icons.count; i++) ((UIView *)icons[i]).transform = [starts[i] CGAffineTransformValue];
-    } completion:nil];
-    [UIView animateWithDuration:0.28 delay:0.06 options:UIViewAnimationOptionCurveEaseInOut animations:^{
-        blur.alpha = 0;
-        self->_scroll.alpha = 1;
-        self->_search.alpha = 1;
-        self->_searchBG.alpha = [self searchBlurAlpha];
-        self->_hint.alpha = 1;
-        self->_dots.alpha = 1;
+        blur.effect = nil;
+        tintV.alpha = 0;
     } completion:^(BOOL f) { [p removeFromSuperview]; }];
 }
 

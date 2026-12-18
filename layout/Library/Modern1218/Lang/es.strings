@@ -167,3 +167,12 @@
 "Size" = "Tamaño";
 "iOS 18 Control Center (round tiles + close chevron, Respring)" = "Centro de control iOS 18 (botones redondos + flecha de cierre, Respring)";
 "Search Bar Tint Color" = "Color del tinte de la búsqueda";
+"Clock Style" = "Estilo del reloj";
+"Classic" = "Clásico";
+"Slim" = "Fino";
+"Rounded" = "Redondeado";
+"Editorial" = "Editorial";
+"Compact" = "Compacto";
+"Mono" = "Mono";
+"Sunset" = "Atardecer";
+"Ocean" = "Océano";

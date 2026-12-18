@@ -25,6 +25,11 @@ Ayarlar -> Modern1218 uzerinden her sey ayarlanabilir.
   calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
 - Kendi AOD ekranindaki saat/tarih artik tam beyaz.
 
+## 4.4.0
+- Kontrol Merkezi teshisi: /var/mobile/Library/Modern1218-log.txt dosyasina sinif listesi ve gorunum agaci yazilir.
+- Klasor acma animasyonu yeniden yazildi: blur efekti animasyonlanir, tek yay hareketi, kitaplik alpha animasyonu yok.
+- Kilit ekrani duzenleyicide "Saat Stili" kadranlari (Classic, Slim, Rounded, Editorial, Compact, Mono, Sunset, Ocean). Duvar kagidi degistirme yok.
+
 ## 4.3.0
 - Uygulama Kitapligi arama cubugu: tint rengi secilebilir (otomatik/beyaz/siyah/renkler) + yogunluk ayari; kose yuvarlakligi 19'a kadar (hap).
 - Kilit ekrani duzenleme paneli iOS 18 gorunumunde: sola yasli baslik, beyaz "Done" hapi, yazi tipi kutulari, renk daireleri (secili olanda halka), beyaz vurgular.
