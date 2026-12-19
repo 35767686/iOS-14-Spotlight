@@ -25,6 +25,9 @@ Ayarlar -> Modern1218 uzerinden her sey ayarlanabilir.
   calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
 - Kendi AOD ekranindaki saat/tarih artik tam beyaz.
 
+## 4.4.5
+- Kontrol Merkezi: referansa gore arka plansiz ince cizgi simgeler (sol ust +, sag ust guc, sag kenarda kalp/muzik/ev/baglanti seridi); icerik ortalandi ve daha yukari alindi; dugmeler Muzik/Ev/Wi-Fi/Ayarlar'i LSApplicationWorkspace ile acar; kapatma birden fazla yontem dener ve log'a yazar.
+
 ## 4.4.4
 - Kontrol Merkezi: acilista icerigin asagidan ziplamasi duzeltildi (sistemin kaydirma animasyonuna dokunulmuyor, donusum sadece modul kolleksiyonuna).
 - Ust kose "+" (Ayarlar > Kontrol Merkezi'ni acar) ve kapat dugmesi; sag kenarda Muzik / Ev / Wi-Fi kisayol seridi.

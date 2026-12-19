@@ -1590,74 +1590,162 @@ static void InitAOD(void) {
 %end
 
 // iOS 18 Kontrol Merkezi: kapatma oku
+static UIImpactFeedbackGenerator *gCCGen;
 @interface M12CCCloser : NSObject
 + (void)close:(id)sender;
 + (void)shortcut:(UIButton *)b;
 @end
 @implementation M12CCCloser
+static void M12LogDismissSels(id obj) {
+    static NSMutableSet *done; if (!done) done = [NSMutableSet set];
+    if (!obj) return;
+    NSString *cn = NSStringFromClass([obj class]);
+    if ([done containsObject:cn]) return;
+    [done addObject:cn];
+    NSMutableArray *names = [NSMutableArray array];
+    for (Class k = [obj class]; k && k != [NSObject class]; k = class_getSuperclass(k)) {
+        unsigned int n = 0; Method *ms = class_copyMethodList(k, &n);
+        for (unsigned int q = 0; q < n; q++) {
+            NSString *s = NSStringFromSelector(method_getName(ms[q]));
+            if ([s rangeOfString:@"ismiss" options:NSCaseInsensitiveSearch].location != NSNotFound || [s rangeOfString:@"ismiss"].location != NSNotFound) [names addObject:[NSString stringWithFormat:@"%s.%@", class_getName(k), s]];
+        }
+        free(ms);
+    }
+    M12Dbg(@"dismiss metodlari %@: %@", cn, [names componentsJoinedByString:@" "]);
+}
+static BOOL M12TryDismiss(id o) {
+    if (!o) return NO;
+    M12LogDismissSels(o);
+    for (NSString *nm in @[@"dismissAnimated:", @"_dismissAnimated:", @"dismissWithAnimation:", @"_dismissWithAnimation:", @"dismissAnimated:completion:", @"_dismissAnimated:completion:"]) {
+        SEL s = NSSelectorFromString(nm);
+        if (![o respondsToSelector:s]) continue;
+        if ([nm hasSuffix:@"completion:"]) ((void (*)(id, SEL, BOOL, id))objc_msgSend)(o, s, YES, nil);
+        else ((void (*)(id, SEL, BOOL))objc_msgSend)(o, s, YES);
+        M12Dbg(@"kapatma: %@ -> %@", NSStringFromClass([o class]), nm);
+        return YES;
+    }
+    return NO;
+}
 + (void)close:(id)sender {
+    M12Dbg(@"kapat dugmesine basildi (%@)", sender ? NSStringFromClass([sender class]) : @"kod");
     Class k = objc_getClass("SBControlCenterController");
     id c = nil;
     SEL si = NSSelectorFromString(@"sharedInstance");
     if (k && [k respondsToSelector:si]) c = ((id (*)(id, SEL))objc_msgSend)(k, si);
-    SEL a = NSSelectorFromString(@"dismissAnimated:");
-    SEL b = NSSelectorFromString(@"dismissAnimated:completion:");
-    if (c && [c respondsToSelector:a]) ((void (*)(id, SEL, BOOL))objc_msgSend)(c, a, YES);
-    else if (c && [c respondsToSelector:b]) ((void (*)(id, SEL, BOOL, id))objc_msgSend)(c, b, YES, nil);
-    else M12Dbg(@"Kontrol Merkezi kapatma metodu bulunamadi (kontrolcu=%@)", c);
+    if (M12TryDismiss(c)) return;
+    // denetleyici bulunamazsa gorunum zincirindeki CCUI denetleyicilerini dene
+    UIResponder *r = [sender isKindOfClass:[UIView class]] ? (UIResponder *)sender : nil;
+    while (r) { if ([r isKindOfClass:[UIViewController class]] && M12TryDismiss(r)) return; r = [r nextResponder]; }
+    M12Dbg(@"Kontrol Merkezi kapatma metodu bulunamadi (kontrolcu=%@)", c);
 }
-// tag: 1 = modul ekle (Ayarlar > Kontrol Merkezi), 2 = Muzik, 3 = Ev, 4 = Wi-Fi ayarlari
+static void M12OpenURLString(NSString *s) {
+    NSURL *u = [NSURL URLWithString:s];
+    Class ws = NSClassFromString(@"LSApplicationWorkspace");
+    id w = (ws && [ws respondsToSelector:NSSelectorFromString(@"defaultWorkspace")]) ? ((id (*)(id, SEL))objc_msgSend)(ws, NSSelectorFromString(@"defaultWorkspace")) : nil;
+    SEL sel = NSSelectorFromString(@"openSensitiveURL:withOptions:");
+    if (w && [w respondsToSelector:sel]) { ((BOOL (*)(id, SEL, id, id))objc_msgSend)(w, sel, u, nil); M12Dbg(@"URL acildi: %@", s); return; }
+    [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+}
+static void M12LaunchApp(NSString *bid) {
+    UIApplication *a = [UIApplication sharedApplication];
+    SEL s = NSSelectorFromString(@"launchApplicationWithIdentifier:suspended:");
+    if ([a respondsToSelector:s]) { ((BOOL (*)(id, SEL, id, BOOL))objc_msgSend)(a, s, bid, NO); M12Dbg(@"uygulama acildi: %@", bid); }
+    else M12OpenURLString([bid isEqualToString:@"com.apple.Music"] ? @"music://" : @"x-hm://");
+}
+// tag: 1 = modul ekle, 2 = Muzik, 3 = Ev, 4 = Wi-Fi ayarlari, 5 = favoriler (ana sayfa)
 + (void)shortcut:(UIButton *)b {
-    NSArray *urls = @[@"prefs:root=ControlCenter&path=CUSTOMIZE_CONTROLS", @"music://", @"x-hm://", @"prefs:root=WIFI"];
-    NSInteger i = b.tag - 1;
-    if (i < 0 || i >= (NSInteger)urls.count) return;
-    NSURL *u = [NSURL URLWithString:urls[i]];
-    [self close:nil];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+    M12Dbg(@"kisayol dugmesi tag=%ld", (long)b.tag);
+    if (!gCCGen) gCCGen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [gCCGen impactOccurred];
+    if (b.tag == 5) return;
+    [self close:b];
+    NSInteger t = b.tag;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (t == 1) M12OpenURLString(@"prefs:root=ControlCenter&path=CUSTOMIZE_CONTROLS");
+        else if (t == 2) M12LaunchApp(@"com.apple.Music");
+        else if (t == 3) M12LaunchApp(@"com.apple.Home");
+        else if (t == 4) M12OpenURLString(@"prefs:root=WIFI");
     });
 }
 @end
 
-static UIButton *M12CCRoundBtn(NSString *title, CGFloat fs, NSInteger tag, SEL sel) {
+// iOS 18 tarzi ince cizgi simgeler (arka plansiz)
+static UIButton *M12CCIcon(NSString *kind, NSInteger tag, SEL sel, BOOL selected) {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
     b.tag = tag;
-    b.frame = CGRectMake(0, 0, 36, 36);
-    b.layer.cornerRadius = 18;
-    b.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.45];
-    [b setTitle:title forState:UIControlStateNormal];
-    [b setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    b.titleLabel.font = [UIFont systemFontOfSize:fs weight:UIFontWeightSemibold];
+    b.frame = CGRectMake(0, 0, 44, 44);
+    CAShapeLayer *sl = [CAShapeLayer layer];
+    sl.frame = CGRectMake(10, 10, 24, 24);
+    UIBezierPath *p = [UIBezierPath bezierPath];
+    BOOL fill = NO;
+    if ([kind isEqualToString:@"plus"]) {
+        [p moveToPoint:CGPointMake(12, 4)]; [p addLineToPoint:CGPointMake(12, 20)];
+        [p moveToPoint:CGPointMake(4, 12)]; [p addLineToPoint:CGPointMake(20, 12)];
+    } else if ([kind isEqualToString:@"power"]) {
+        [p addArcWithCenter:CGPointMake(12, 13) radius:7.5 startAngle:-M_PI_2 + 0.75 endAngle:-M_PI_2 - 0.75 + 2 * M_PI clockwise:YES];
+        [p moveToPoint:CGPointMake(12, 3)]; [p addLineToPoint:CGPointMake(12, 12)];
+    } else if ([kind isEqualToString:@"heart"]) {
+        fill = selected;
+        [p moveToPoint:CGPointMake(12, 20)];
+        [p addCurveToPoint:CGPointMake(3.5, 10) controlPoint1:CGPointMake(7, 17.5) controlPoint2:CGPointMake(3.5, 14)];
+        [p addCurveToPoint:CGPointMake(8, 5) controlPoint1:CGPointMake(3.5, 7) controlPoint2:CGPointMake(5.5, 5)];
+        [p addCurveToPoint:CGPointMake(12, 7.5) controlPoint1:CGPointMake(10, 5) controlPoint2:CGPointMake(11.5, 6.3)];
+        [p addCurveToPoint:CGPointMake(16, 5) controlPoint1:CGPointMake(12.5, 6.3) controlPoint2:CGPointMake(14, 5)];
+        [p addCurveToPoint:CGPointMake(20.5, 10) controlPoint1:CGPointMake(18.5, 5) controlPoint2:CGPointMake(20.5, 7)];
+        [p addCurveToPoint:CGPointMake(12, 20) controlPoint1:CGPointMake(20.5, 14) controlPoint2:CGPointMake(17, 17.5)];
+        [p closePath];
+    } else if ([kind isEqualToString:@"note"]) {
+        [p appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(5, 14, 6, 5)]];
+        [p moveToPoint:CGPointMake(11, 16.5)]; [p addLineToPoint:CGPointMake(11, 5)];
+        [p addLineToPoint:CGPointMake(18, 7)]; [p addLineToPoint:CGPointMake(18, 10)];
+        [p addLineToPoint:CGPointMake(11, 8)];
+    } else if ([kind isEqualToString:@"home"]) {
+        [p moveToPoint:CGPointMake(4, 11)]; [p addLineToPoint:CGPointMake(12, 4)]; [p addLineToPoint:CGPointMake(20, 11)];
+        [p addLineToPoint:CGPointMake(20, 20)]; [p addLineToPoint:CGPointMake(4, 20)]; [p closePath];
+        [p moveToPoint:CGPointMake(10, 20)]; [p addLineToPoint:CGPointMake(10, 14)]; [p addLineToPoint:CGPointMake(14, 14)]; [p addLineToPoint:CGPointMake(14, 20)];
+    } else {   // baglanti
+        [p appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(10.6, 11.6, 2.8, 2.8)]];
+        for (CGFloat r = 5; r <= 9; r += 4) {
+            [p moveToPoint:CGPointMake(12 + r * cos(-0.7), 12 + r * sin(-0.7))];
+            [p addArcWithCenter:CGPointMake(12, 12) radius:r startAngle:-0.7 endAngle:0.7 clockwise:YES];
+            [p moveToPoint:CGPointMake(12 + r * cos(M_PI - 0.7), 12 + r * sin(M_PI - 0.7))];
+            [p addArcWithCenter:CGPointMake(12, 12) radius:r startAngle:M_PI - 0.7 endAngle:M_PI + 0.7 clockwise:YES];
+        }
+    }
+    sl.path = p.CGPath;
+    sl.strokeColor = [UIColor colorWithWhite:1 alpha:selected ? 1.0 : 0.7].CGColor;
+    sl.fillColor = fill ? [UIColor colorWithWhite:1 alpha:1].CGColor : nil;
+    if ([kind isEqualToString:@"note"]) sl.fillColor = [UIColor colorWithWhite:1 alpha:0.7].CGColor;
+    sl.lineWidth = 2.0; sl.lineCap = kCALineCapRound; sl.lineJoin = kCALineJoinRound;
+    [b.layer addSublayer:sl];
     [b addTarget:[M12CCCloser class] action:sel forControlEvents:UIControlEventTouchUpInside];
     return b;
 }
 
-// Ust kose "+" ve "x", sag kenarda kisayol seridi (iOS 18)
+// Ust kose "+" ve guc/kapat, sag kenarda dikey sayfa seridi (iOS 18)
 static void M12CCExtras(UIView *v, CGFloat top) {
     NSMutableArray *ex = objc_getAssociatedObject(v, "m12ccex");
     if (!ex) {
         ex = [NSMutableArray array];
-        [ex addObject:M12CCRoundBtn(@"+", 26, 1, @selector(shortcut:))];
-        [ex addObject:M12CCRoundBtn(@"\u2715", 15, 0, @selector(close:))];
-        [ex addObject:M12CCRoundBtn(@"\u266A", 17, 2, @selector(shortcut:))];
-        [ex addObject:M12CCRoundBtn(@"\u2302", 20, 3, @selector(shortcut:))];
-        [ex addObject:M12CCRoundBtn(@"((\u2022))", 12, 4, @selector(shortcut:))];
+        [ex addObject:M12CCIcon(@"plus", 1, @selector(shortcut:), NO)];
+        [ex addObject:M12CCIcon(@"power", 0, @selector(close:), NO)];
+        [ex addObject:M12CCIcon(@"heart", 5, @selector(shortcut:), YES)];
+        [ex addObject:M12CCIcon(@"note", 2, @selector(shortcut:), NO)];
+        [ex addObject:M12CCIcon(@"home", 3, @selector(shortcut:), NO)];
+        [ex addObject:M12CCIcon(@"conn", 4, @selector(shortcut:), NO)];
         for (UIView *b in ex) [v addSubview:b];
         objc_setAssociatedObject(v, "m12ccex", ex, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     CGFloat W = v.bounds.size.width, H = v.bounds.size.height;
-    ((UIView *)ex[0]).frame = CGRectMake(14, top - 2, 36, 36);
-    ((UIView *)ex[1]).frame = CGRectMake(W - 50, top - 2, 36, 36);
-    CGFloat sy = H * 0.5 - 60;
-    for (int i = 2; i < 5; i++) {
-        ((UIView *)ex[i]).frame = CGRectMake(W - 41, sy + (i - 2) * 46, 34, 34);
-        ((UIView *)ex[i]).layer.cornerRadius = 17;
-    }
+    CGFloat by = top + 8;
+    ((UIView *)ex[0]).frame = CGRectMake(6, by, 44, 44);
+    ((UIView *)ex[1]).frame = CGRectMake(W - 50, by, 44, 44);
+    CGFloat sy = H * 0.5 - 92;
+    for (int i = 2; i < 6; i++) ((UIView *)ex[i]).frame = CGRectMake(W - 40, sy + (i - 2) * 46, 44, 44);
     for (UIView *b in ex) [v bringSubviewToFront:b];
 }
 
 static const void *kCCChevKey = &kCCChevKey;
-static UIImpactFeedbackGenerator *gCCGen;
 
 // iOS 12'de materyal gorunumunun anahtar adi bilinmedigi icin sinif adina gore bulunur
 static UIView *M12FindMaterial(UIView *root, int depth) {
@@ -1763,11 +1851,11 @@ static BOOL gCCChevronByClass = NO;
         for (UIView *s in sc.subviews) { for (UIView *t in s.subviews) if ([NSStringFromClass([t class]) rangeOfString:@"ModuleCollection"].location != NSNotFound) { coll = t; break; } if (coll) break; }
         if (coll && coll.superview && coll.bounds.size.height > 50) {
             coll.transform = CGAffineTransformIdentity;
-            CGFloat s = 0.84;
+            CGFloat s = 0.80;
             CGPoint o = [coll.superview convertPoint:CGPointZero toView:sc];   // kolleksiyon ust kabinin sc icindeki konumu
-            CGFloat target = top + 46 - o.y;                                    // ust kabin koordinatinda hedef ust kenar
+            CGFloat target = top + 60 - o.y;                                    // ust kabin koordinatinda hedef ust kenar
             CGFloat ty = target - (coll.center.y - s * coll.bounds.size.height / 2.0);
-            coll.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(s, s), CGAffineTransformMakeTranslation(-14, ty));
+            coll.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(s, s), CGAffineTransformMakeTranslation(0, ty));
             static BOOL lg2;
             if (!lg2) { lg2 = YES; M12Dbg(@"CC kolleksiyon: frame=%@ center=%@ o=%@ ty=%.1f", NSStringFromCGRect(coll.bounds), NSStringFromCGPoint(coll.center), NSStringFromCGPoint(o), ty); }
         }
