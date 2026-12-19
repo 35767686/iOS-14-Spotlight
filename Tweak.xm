@@ -1923,6 +1923,170 @@ static void M12ConnLayout(UIView *p) {
     }
 }
 
+
+#pragma mark - iOS 18 tarzi duzenleme modu (uzun bas + surukle, ayni boyuttaki moduller yer degistirir)
+static char kLPKey, kEditKey;
+static NSArray *gCCDefaultOrder;
+static NSString *M12CCOrderPath(void) { return @"/var/mobile/Library/Modern1218-ccorder.plist"; }
+
+static NSString *M12CCModID(UIView *c) {
+    id m = SafeValue(c, @"moduleIdentifier");
+    if ([m isKindOfClass:[NSString class]]) return m;
+    return [NSString stringWithFormat:@"%@#%p", NSStringFromClass([c class]), c];
+}
+static void M12CCCollect(UIView *root, int d, NSMutableArray *out) {
+    for (UIView *s in root.subviews) {
+        if ([NSStringFromClass([s class]) isEqualToString:@"CCUIContentModuleContainerView"]) { if (s.bounds.size.width > 20 && s.bounds.size.height > 20) [out addObject:s]; }
+        else if (d < 3) M12CCCollect(s, d + 1, out);
+    }
+}
+static NSString *M12CCSizeKey(UIView *c) { return [NSString stringWithFormat:@"%d,%d", (int)round(c.bounds.size.width), (int)round(c.bounds.size.height)]; }
+static NSComparisonResult M12CCPosCmp(UIView *a, UIView *b) {
+    if (fabs(a.frame.origin.y - b.frame.origin.y) > 4) return a.frame.origin.y < b.frame.origin.y ? NSOrderedAscending : NSOrderedDescending;
+    return a.frame.origin.x < b.frame.origin.x ? NSOrderedAscending : (a.frame.origin.x > b.frame.origin.x ? NSOrderedDescending : NSOrderedSame);
+}
+// kayitli siraya gore ayni boyuttaki modullerin yuvalarini yeniden dagit
+static void M12CCApplyOrder(UIView *coll, UIView *skip, BOOL animate) {
+    NSMutableArray *cs = [NSMutableArray array];
+    M12CCCollect(coll, 0, cs);
+    if (cs.count < 2) return;
+    if (!gCCDefaultOrder) {
+        NSArray *sorted = [cs sortedArrayUsingComparator:^NSComparisonResult(UIView *a, UIView *b) { return M12CCPosCmp(a, b); }];
+        NSMutableArray *ids = [NSMutableArray array];
+        for (UIView *c in sorted) [ids addObject:M12CCModID(c)];
+        gCCDefaultOrder = ids;
+        M12Dbg(@"CC varsayilan sira: %@", ids);
+    }
+    NSArray *ord = [NSArray arrayWithContentsOfFile:M12CCOrderPath()];
+    if (![ord isKindOfClass:[NSArray class]] || !ord.count) return;
+    NSMutableDictionary *groups = [NSMutableDictionary dictionary];
+    for (UIView *c in cs) { NSMutableArray *g = groups[M12CCSizeKey(c)]; if (!g) groups[M12CCSizeKey(c)] = g = [NSMutableArray array]; [g addObject:c]; }
+    for (NSString *k in groups) {
+        NSArray *g = groups[k];
+        if (g.count < 2) continue;
+        NSMutableArray *slots = [NSMutableArray array];
+        for (UIView *c in [g sortedArrayUsingComparator:^NSComparisonResult(UIView *a, UIView *b) { return M12CCPosCmp(a, b); }]) [slots addObject:[NSValue valueWithCGRect:c.frame]];
+        BOOL all = YES;
+        for (UIView *c in g) if ([ord indexOfObject:M12CCModID(c)] == NSNotFound) { all = NO; break; }
+        if (!all) continue;
+        NSArray *byOrd = [g sortedArrayUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
+            NSUInteger ia = [ord indexOfObject:M12CCModID(a)], ib = [ord indexOfObject:M12CCModID(b)];
+            return ia < ib ? NSOrderedAscending : (ia > ib ? NSOrderedDescending : NSOrderedSame);
+        }];
+        void (^place)(void) = ^{ for (NSUInteger i = 0; i < byOrd.count; i++) { UIView *m = byOrd[i]; if (m == skip) continue; m.frame = [slots[i] CGRectValue]; } };
+        if (animate) [UIView animateWithDuration:0.28 delay:0 usingSpringWithDamping:0.85 initialSpringVelocity:0 options:UIViewAnimationOptionBeginFromCurrentState animations:place completion:nil];
+        else place();
+    }
+}
+static NSMutableArray *M12CCCurrentOrder(UIView *coll) {
+    NSMutableArray *cs = [NSMutableArray array];
+    M12CCCollect(coll, 0, cs);
+    NSArray *sorted = [cs sortedArrayUsingComparator:^NSComparisonResult(UIView *a, UIView *b) { return M12CCPosCmp(a, b); }];
+    NSMutableArray *ids = [NSMutableArray array];
+    for (UIView *c in sorted) [ids addObject:M12CCModID(c)];
+    return ids;
+}
+
+@interface M12CCEdit : NSObject
++ (void)lp:(UILongPressGestureRecognizer *)g;
++ (void)done;
++ (void)reset;
+@end
+static __weak UIView *gEditColl;
+static __weak UIView *gEditRoot;
+static UIView *gDragging;
+static CGPoint gDragOff;
+
+static void M12CCWiggle(UIView *coll, BOOL on) {
+    NSMutableArray *cs = [NSMutableArray array];
+    M12CCCollect(coll, 0, cs);
+    for (UIView *c in cs) {
+        [c.layer removeAnimationForKey:@"m12wig"];
+        if (!on) continue;
+        CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:@"transform.rotation.z"];
+        a.values = @[@(-0.012), @(0.012), @(-0.012)];
+        a.duration = 0.26 + 0.02 * (arc4random() % 5);
+        a.repeatCount = HUGE_VALF;
+        [c.layer addAnimation:a forKey:@"m12wig"];
+    }
+}
+static void M12CCShowPill(BOOL show) {
+    UIView *root = gEditRoot;
+    UIView *pill = objc_getAssociatedObject(root, &kEditKey);
+    if (!pill) return;
+    pill.hidden = NO;
+    [UIView animateWithDuration:0.2 animations:^{ pill.alpha = show ? 1 : 0; } completion:^(BOOL f) { if (!show) pill.hidden = YES; }];
+    for (UIView *b in objc_getAssociatedObject(root, "m12ccex")) { if (b.tag == 1 || b.tag == 0) b.alpha = show ? 0.0 : 1.0; }
+}
+
+@implementation M12CCEdit
++ (void)lp:(UILongPressGestureRecognizer *)g {
+    UIView *c = g.view;
+    UIView *P = c.superview;
+    UIView *coll = P;
+    while (coll && ![NSStringFromClass([coll class]) hasSuffix:@"ModuleCollectionView"]) coll = coll.superview;
+    if (!coll) coll = P;
+    CGPoint loc = [g locationInView:P];
+    if (g.state == UIGestureRecognizerStateBegan) {
+        UIView *root = coll; while (root.superview && ![NSStringFromClass([root class]) isEqualToString:@"UIView"]) root = root.superview;
+        gEditColl = coll;
+        // kok gorunum: ek dugmelerin bagli oldugu gorunum
+        UIView *r = coll; while (r && !objc_getAssociatedObject(r, "m12ccex")) r = r.superview;
+        gEditRoot = r;
+        objc_setAssociatedObject(r, &kEditKey, objc_getAssociatedObject(r, &kEditKey), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (![NSArray arrayWithContentsOfFile:M12CCOrderPath()]) [M12CCCurrentOrder(coll) writeToFile:M12CCOrderPath() atomically:YES];
+        M12CCWiggle(coll, YES);
+        M12CCShowPill(YES);
+        gDragging = c; gDragOff = CGPointMake(c.center.x - loc.x, c.center.y - loc.y);
+        [P bringSubviewToFront:c];
+        [c.layer removeAnimationForKey:@"m12wig"];
+        UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium]; [h impactOccurred];
+        [UIView animateWithDuration:0.2 animations:^{ c.transform = CGAffineTransformMakeScale(1.1, 1.1); c.alpha = 0.92; }];
+        M12Dbg(@"duzenleme modu basladi: %@", M12CCModID(c));
+    } else if (g.state == UIGestureRecognizerStateChanged && gDragging == c) {
+        c.center = CGPointMake(loc.x + gDragOff.x, loc.y + gDragOff.y);
+        NSMutableArray *cs = [NSMutableArray array]; M12CCCollect(coll, 0, cs);
+        for (UIView *t in cs) {
+            if (t == c || ![M12CCSizeKey(t) isEqualToString:M12CCSizeKey(c)]) continue;
+            CGRect core = CGRectInset(t.frame, t.frame.size.width * 0.25, t.frame.size.height * 0.25);
+            if (!CGRectContainsPoint(core, loc)) continue;
+            NSMutableArray *ord = M12CCCurrentOrder(coll);
+            NSUInteger ia = [ord indexOfObject:M12CCModID(c)], ib = [ord indexOfObject:M12CCModID(t)];
+            if (ia == NSNotFound || ib == NSNotFound) break;
+            [ord exchangeObjectAtIndex:ia withObjectAtIndex:ib];
+            [ord writeToFile:M12CCOrderPath() atomically:YES];
+            // c'nin yuvasi artik t'nin yeri; frame'ini surukleme disinda tut, digerlerini yerlestir
+            CGRect old = c.frame; (void)old;
+            M12CCApplyOrder(coll, c, YES);
+            UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight]; [h impactOccurred];
+            break;
+        }
+    } else if ((g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) && gDragging == c) {
+        gDragging = nil;
+        // birakilan modulu kendi yuvasina oturt (sira dosyasina gore)
+        M12CCApplyOrder(coll, nil, YES);
+        [UIView animateWithDuration:0.25 delay:0 usingSpringWithDamping:0.8 initialSpringVelocity:0 options:0 animations:^{ c.transform = CGAffineTransformIdentity; c.alpha = 1; } completion:nil];
+        M12CCWiggle(coll, YES);
+    }
+}
++ (void)done {
+    UIView *coll = gEditColl;
+    if (coll) { M12CCWiggle(coll, NO); M12CCApplyOrder(coll, nil, YES); }
+    M12CCShowPill(NO);
+    gEditColl = nil;
+}
++ (void)reset {
+    UIView *coll = gEditColl;
+    [[NSFileManager defaultManager] removeItemAtPath:M12CCOrderPath() error:nil];
+    if (coll && gCCDefaultOrder) {
+        [gCCDefaultOrder writeToFile:M12CCOrderPath() atomically:YES];
+        M12CCApplyOrder(coll, nil, YES);
+        [[NSFileManager defaultManager] removeItemAtPath:M12CCOrderPath() error:nil];
+    }
+    M12Dbg(@"CC sira sifirlandi");
+}
+@end
+
 // Ust kose "+" ve guc/kapat, sag kenarda dikey sayfa seridi (iOS 18)
 static void M12CCPaintStrip(NSArray *ex, NSInteger sel) {
     for (NSInteger i = 2; i < 5; i++) {
@@ -1972,7 +2136,19 @@ static void M12CCExtras(UIView *v, CGFloat top) {
         tp.cancelsTouchesInView = NO;
         [v addGestureRecognizer:tp];
         M12CCPaintStrip(ex, 0);
+        UIView *pill = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 230, 34)];
+        pill.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.7]; pill.layer.cornerRadius = 17; pill.alpha = 0; pill.hidden = YES;
+        UIButton *rb = [UIButton buttonWithType:UIButtonTypeCustom]; rb.frame = CGRectMake(0, 0, 140, 34);
+        [rb setTitle:M12L(@"Reset Layout") forState:UIControlStateNormal]; rb.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+        [rb addTarget:[M12CCEdit class] action:@selector(reset) forControlEvents:UIControlEventTouchUpInside];
+        UIButton *db = [UIButton buttonWithType:UIButtonTypeCustom]; db.frame = CGRectMake(140, 0, 90, 34);
+        [db setTitle:M12L(@"Done") forState:UIControlStateNormal]; db.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
+        [db addTarget:[M12CCEdit class] action:@selector(done) forControlEvents:UIControlEventTouchUpInside];
+        [pill addSubview:rb]; [pill addSubview:db];
+        [v addSubview:pill];
+        objc_setAssociatedObject(v, &kEditKey, pill, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
+    { UIView *pill = objc_getAssociatedObject(v, &kEditKey); pill.center = CGPointMake(v.bounds.size.width / 2.0, top + 26); [v bringSubviewToFront:pill]; }
     CGFloat W = v.bounds.size.width, H = v.bounds.size.height;
     CGFloat by = top + 8;
     ((UIView *)ex[0]).frame = CGRectMake(18, by, 44, 44);
@@ -2002,6 +2178,13 @@ static UIView *M12FindMaterial(UIView *root, int depth) {
 }
 
 %group CCHooks
+%hook CCUIModuleCollectionView
+- (void)layoutSubviews {
+    %orig;
+    if (!gCC18 || gDragging) return;
+    M12CCApplyOrder((UIView *)self, nil, NO);
+}
+%end
 %hook CCUIContentModuleContainerView
 - (void)layoutSubviews {
     %orig;
@@ -2014,6 +2197,12 @@ static UIView *M12FindMaterial(UIView *root, int depth) {
     if (!mv) mv = M12FindMaterial((UIView *)self, 0);
     UIView *me = (UIView *)self;
     if (me.bounds.size.width < 20) return;   // henuz yerlesmemis
+    if (gCC18 && !objc_getAssociatedObject(me, &kLPKey)) {
+        UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:[M12CCEdit class] action:@selector(lp:)];
+        lp.minimumPressDuration = 0.45;
+        [me addGestureRecognizer:lp];
+        objc_setAssociatedObject(me, &kLPKey, lp, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     static BOOL logged;
     if (!logged) {
         logged = YES;
@@ -2049,6 +2238,10 @@ static BOOL gCCChevronByClass = NO;
     UIView *vv = [(UIViewController *)self view];
     M12CCSetPageExt(vv, 0, NO);
     [vv setNeedsLayout];
+    // sunum animasyonu bitince bir kez daha yerlestir (donusum son konuma gore hesaplansin)
+    for (NSNumber *dl in @[@0.25, @0.6]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)([dl doubleValue] * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [vv setNeedsLayout]; [vv layoutIfNeeded]; });
+    }
 }
 - (void)viewDidLayoutSubviews {
     %orig;
@@ -2096,11 +2289,11 @@ static BOOL gCCChevronByClass = NO;
         if (coll && coll.superview && coll.bounds.size.height > 50) {
             objc_setAssociatedObject(v, &kCollKey, coll, OBJC_ASSOCIATION_ASSIGN);
             coll.transform = CGAffineTransformIdentity;
-            CGFloat s = 0.88;
-            CGPoint o = [coll.superview convertPoint:CGPointZero toView:sc];   // kolleksiyon ust kabinin sc icindeki konumu
-            CGFloat target = top + 78 - o.y;                                    // ust kabin koordinatinda hedef ust kenar
+            CGFloat s = 1.14;   // iOS 12'de moduller kolleksiyonun icinde ~%76 genislikte; iOS 18'deki gibi ~%90 olsun
+            CGPoint o = [coll.superview convertPoint:CGPointZero toView:v];    // kaydirma/animasyon dahil gercek ekran konumu
+            CGFloat target = top + 74 - o.y;                                    // ust kabin koordinatinda hedef ust kenar
             CGFloat ty = target - (coll.center.y - s * coll.bounds.size.height / 2.0);
-            coll.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(s, s), CGAffineTransformMakeTranslation(-8, ty));
+            coll.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(s, s), CGAffineTransformMakeTranslation(-7, ty));
             static BOOL lg2;
             if (!lg2) { lg2 = YES; M12Dbg(@"CC kolleksiyon: frame=%@ center=%@ o=%@ ty=%.1f", NSStringFromCGRect(coll.bounds), NSStringFromCGPoint(coll.center), NSStringFromCGPoint(o), ty); }
         }

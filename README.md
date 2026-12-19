@@ -25,6 +25,10 @@ Ayarlar -> Modern1218 uzerinden her sey ayarlanabilir.
   calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
 - Kendi AOD ekranindaki saat/tarih artik tam beyaz.
 
+## 4.6.0
+- Kontrol Merkezi: moduller buyutuldu (ekran genisliginin ~%90'i) ve gercek ekran konumuna gore uste alindi; sunum animasyonu bitince yeniden yerlestirilir.
+- Duzenleme modu: bir module uzun bas -> moduller titrer, surukle, ayni boyuttaki modulun uzerine birak -> yer degistirir. Ust ortada "Reset Layout | Done". Sira /var/mobile/Library/Modern1218-ccorder.plist dosyasinda saklanir.
+
 ## 4.5.0
 - Kontrol Merkezi yan seridi artik uygulama acmiyor, sayfa degistiriyor (ccock18 gibi): kalp = kontroller, nota = medya paneli (MediaRemote: baslik, sanatci, kapak, ilerleme, onceki/oynat-duraklat/sonraki), ucuncu = baglanti sayfasi (Wi-Fi / Bluetooth / Hucresel / CC ayarlari kisayollari). Sayfa gecisleri solma animasyonlu; CC her acildiginda ilk sayfaya doner.
 
