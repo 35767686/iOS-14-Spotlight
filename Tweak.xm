@@ -2349,7 +2349,6 @@ static BOOL gCCChevronByClass = NO;
                 ty = (top + 74) - cc.y - s * (U.origin.y - cc.y);
             }
             coll.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(s, s), CGAffineTransformMakeTranslation(tx, ty));
-            CGPoint o = U.origin;
             static BOOL lg2;
             if (!lg2) { lg2 = YES; M12Dbg(@"CC kolleksiyon: U=%@ s=%.2f tx=%.1f ty=%.1f", NSStringFromCGRect(U), s, tx, ty); }
         }
