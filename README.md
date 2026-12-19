@@ -25,6 +25,9 @@ Ayarlar -> Modern1218 uzerinden her sey ayarlanabilir.
   calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
 - Kendi AOD ekranindaki saat/tarih artik tam beyaz.
 
+## 4.5.0
+- Kontrol Merkezi yan seridi artik uygulama acmiyor, sayfa degistiriyor (ccock18 gibi): kalp = kontroller, nota = medya paneli (MediaRemote: baslik, sanatci, kapak, ilerleme, onceki/oynat-duraklat/sonraki), ucuncu = baglanti sayfasi (Wi-Fi / Bluetooth / Hucresel / CC ayarlari kisayollari). Sayfa gecisleri solma animasyonlu; CC her acildiginda ilk sayfaya doner.
+
 ## 4.4.7
 - Kontrol Merkezi: boyut %88; ust ikonlar kenardan ayrildi; yan serit daha kucuk ve kenarda; dugmeler ek olarak ana gorunumdeki dokunma jestiyle de tetiklenir (dokunus yutulursa).
 

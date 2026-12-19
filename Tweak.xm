@@ -1595,6 +1595,8 @@ static UIImpactFeedbackGenerator *gCCGen;
 + (void)close:(id)sender;
 + (void)shortcut:(UIButton *)b;
 + (void)vtap:(UITapGestureRecognizer *)g;
++ (void)page:(UIButton *)b;
++ (void)connTap:(UIButton *)b;
 @end
 @implementation M12CCCloser
 static void M12LogDismissSels(id obj) {
@@ -1662,10 +1664,27 @@ static void M12LaunchApp(NSString *bid) {
     for (UIButton *b in ex) {
         if (CGRectContainsPoint(CGRectInset(b.frame, -6, -6), p)) {
             M12Dbg(@"jest ile dugme bulundu tag=%ld", (long)b.tag);
-            if (b.tag == 0) [self close:b]; else [self shortcut:b];
+            if (b.tag == 0) [self close:b]; else if (b.tag == 1) [self shortcut:b]; else [self page:b];
             return;
         }
     }
+}
++ (void)page:(UIButton *)b {
+    static CFTimeInterval lastP; CFTimeInterval nw = CACurrentMediaTime(); if (nw - lastP < 0.3) return; lastP = nw;
+    NSInteger p = (b.tag == 5) ? 0 : (b.tag == 2 ? 1 : 2);
+    M12Dbg(@"sayfa degisti: %ld", (long)p);
+    if (!gCCGen) gCCGen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [gCCGen impactOccurred];
+    extern void M12CCSetPageExt(UIView *, NSInteger, BOOL);
+    M12CCSetPageExt(b.superview, p, YES);
+}
++ (void)connTap:(UIButton *)b {
+    NSArray *u = @[@"prefs:root=WIFI", @"prefs:root=Bluetooth", @"prefs:root=MOBILE_DATA_SETTINGS_ID", @"prefs:root=ControlCenter"];
+    NSInteger i = b.tag - 11;
+    if (i < 0 || i >= (NSInteger)u.count) return;
+    NSString *s = u[i];
+    [self close:b];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ M12OpenURLString(s); });
 }
 // tag: 1 = modul ekle, 2 = Muzik, 3 = Ev, 4 = Wi-Fi ayarlari, 5 = favoriler (ana sayfa)
 + (void)shortcut:(UIButton *)b {
@@ -1719,6 +1738,10 @@ static UIButton *M12CCIcon(NSString *kind, NSInteger tag, SEL sel, BOOL selected
         [p moveToPoint:CGPointMake(4, 11)]; [p addLineToPoint:CGPointMake(12, 4)]; [p addLineToPoint:CGPointMake(20, 11)];
         [p addLineToPoint:CGPointMake(20, 20)]; [p addLineToPoint:CGPointMake(4, 20)]; [p closePath];
         [p moveToPoint:CGPointMake(10, 20)]; [p addLineToPoint:CGPointMake(10, 14)]; [p addLineToPoint:CGPointMake(14, 14)]; [p addLineToPoint:CGPointMake(14, 20)];
+    } else if ([kind isEqualToString:@"btn"]) {
+        [p moveToPoint:CGPointMake(6, 8)]; [p addLineToPoint:CGPointMake(17, 16)]; [p addLineToPoint:CGPointMake(12, 20)]; [p addLineToPoint:CGPointMake(12, 4)]; [p addLineToPoint:CGPointMake(17, 8)]; [p addLineToPoint:CGPointMake(6, 16)];
+    } else if ([kind isEqualToString:@"cell"]) {
+        for (int q = 0; q < 4; q++) { [p moveToPoint:CGPointMake(5 + q * 5, 20)]; [p addLineToPoint:CGPointMake(5 + q * 5, 17 - q * 4)]; }
     } else {   // baglanti
         [p appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(10.6, 11.6, 2.8, 2.8)]];
         for (CGFloat r = 5; r <= 9; r += 4) {
@@ -1734,34 +1757,233 @@ static UIButton *M12CCIcon(NSString *kind, NSInteger tag, SEL sel, BOOL selected
     if ([kind isEqualToString:@"note"]) sl.fillColor = [UIColor colorWithWhite:1 alpha:0.7].CGColor;
     sl.lineWidth = 2.0; sl.lineCap = kCALineCapRound; sl.lineJoin = kCALineJoinRound;
     [b.layer addSublayer:sl];
+    objc_setAssociatedObject(b, "m12sl", sl, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (tag >= 2) { sl.frame = CGRectMake(3, 6, 24, 24); sl.transform = CATransform3DMakeScale(0.85, 0.85, 1); }
     [b addTarget:[M12CCCloser class] action:sel forControlEvents:UIControlEventTouchUpInside];
     return b;
 }
 
+
+#pragma mark - iOS 18 CC sayfalari (medya / baglanti)
+typedef void (*MRGetInfoFn)(dispatch_queue_t, void (^)(CFDictionaryRef));
+typedef void (*MRGetPlayFn)(dispatch_queue_t, void (^)(Boolean));
+typedef Boolean (*MRSendFn)(uint32_t, id);
+static void *M12MR(const char *n) {
+    static void *h;
+    if (!h) h = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_LAZY);
+    return h ? dlsym(h, n) : NULL;
+}
+static char kSLKey, kCollKey, kPagesKey, kPageNoKey;
+
+static UIButton *M12Glyph(NSString *kind, SEL sel, id target, CGFloat sz) {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+    b.frame = CGRectMake(0, 0, sz + 20, sz + 20);
+    CAShapeLayer *l = [CAShapeLayer layer];
+    l.frame = CGRectMake(10, 10, sz, sz);
+    UIBezierPath *p = [UIBezierPath bezierPath];
+    CGFloat s = sz;
+    if ([kind isEqualToString:@"play"]) {
+        [p moveToPoint:CGPointMake(s * .2, s * .1)]; [p addLineToPoint:CGPointMake(s * .9, s * .5)]; [p addLineToPoint:CGPointMake(s * .2, s * .9)]; [p closePath];
+    } else if ([kind isEqualToString:@"pause"]) {
+        [p appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(s * .15, s * .1, s * .25, s * .8) cornerRadius:2]];
+        [p appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(s * .6, s * .1, s * .25, s * .8) cornerRadius:2]];
+    } else if ([kind isEqualToString:@"next"]) {
+        [p moveToPoint:CGPointMake(0, s * .15)]; [p addLineToPoint:CGPointMake(s * .5, s * .5)]; [p addLineToPoint:CGPointMake(0, s * .85)]; [p closePath];
+        [p moveToPoint:CGPointMake(s * .5, s * .15)]; [p addLineToPoint:CGPointMake(s, s * .5)]; [p addLineToPoint:CGPointMake(s * .5, s * .85)]; [p closePath];
+    } else {   // prev
+        [p moveToPoint:CGPointMake(s, s * .15)]; [p addLineToPoint:CGPointMake(s * .5, s * .5)]; [p addLineToPoint:CGPointMake(s, s * .85)]; [p closePath];
+        [p moveToPoint:CGPointMake(s * .5, s * .15)]; [p addLineToPoint:CGPointMake(0, s * .5)]; [p addLineToPoint:CGPointMake(s * .5, s * .85)]; [p closePath];
+    }
+    l.path = p.CGPath;
+    l.fillColor = [UIColor whiteColor].CGColor;
+    l.strokeColor = [UIColor whiteColor].CGColor;
+    l.lineWidth = 2; l.lineJoin = kCALineJoinRound;
+    [b.layer addSublayer:l];
+    objc_setAssociatedObject(b, &kSLKey, l, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [b addTarget:target action:sel forControlEvents:UIControlEventTouchUpInside];
+    return b;
+}
+
+@interface M12MediaPanel : UIVisualEffectView
+- (void)start;
+- (void)stop;
+@end
+@implementation M12MediaPanel {
+    UIImageView *_art; UILabel *_t, *_a, *_none; UIView *_bar, *_fill;
+    UIButton *_prev, *_play, *_next; NSTimer *_tm; BOOL _playing;
+}
+- (instancetype)init {
+    if ((self = [super initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]])) {
+        self.layer.cornerRadius = 34; self.layer.masksToBounds = YES;
+        UIView *c = self.contentView;
+        _art = [[UIImageView alloc] init];
+        _art.backgroundColor = [UIColor colorWithWhite:1 alpha:0.12];
+        _art.layer.cornerRadius = 18; _art.layer.masksToBounds = YES; _art.contentMode = UIViewContentModeScaleAspectFill;
+        [c addSubview:_art];
+        _t = [[UILabel alloc] init]; _t.textColor = [UIColor whiteColor]; _t.font = [UIFont systemFontOfSize:19 weight:UIFontWeightBold];
+        _a = [[UILabel alloc] init]; _a.textColor = [UIColor colorWithWhite:1 alpha:0.6]; _a.font = [UIFont systemFontOfSize:16];
+        _none = [[UILabel alloc] init]; _none.textColor = [UIColor colorWithWhite:1 alpha:0.7]; _none.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+        _none.textAlignment = NSTextAlignmentCenter; _none.text = M12L(@"Not Playing");
+        [c addSubview:_t]; [c addSubview:_a]; [c addSubview:_none];
+        _bar = [[UIView alloc] init]; _bar.backgroundColor = [UIColor colorWithWhite:1 alpha:0.25]; _bar.layer.cornerRadius = 2;
+        _fill = [[UIView alloc] init]; _fill.backgroundColor = [UIColor whiteColor]; _fill.layer.cornerRadius = 2;
+        [_bar addSubview:_fill]; [c addSubview:_bar];
+        _prev = M12Glyph(@"prev", @selector(cmdPrev), self, 24);
+        _play = M12Glyph(@"play", @selector(cmdPlay), self, 30);
+        _next = M12Glyph(@"next", @selector(cmdNext), self, 24);
+        [c addSubview:_prev]; [c addSubview:_play]; [c addSubview:_next];
+    }
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat w = self.bounds.size.width, h = self.bounds.size.height;
+    CGFloat a = MIN(w - 56, h * 0.5);
+    _art.frame = CGRectMake((w - a) / 2, 26, a, a);
+    CGFloat y = 26 + a + 16;
+    _t.frame = CGRectMake(28, y, w - 56, 24);
+    _a.frame = CGRectMake(28, y + 26, w - 56, 22);
+    _none.frame = CGRectMake(28, y + 6, w - 56, 24);
+    _bar.frame = CGRectMake(28, y + 62, w - 56, 4);
+    CGFloat by = y + 84;
+    _prev.center = CGPointMake(w * 0.25, by + 22); _play.center = CGPointMake(w * 0.5, by + 22); _next.center = CGPointMake(w * 0.75, by + 22);
+}
+- (void)start { [self refresh]; if (!_tm) _tm = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(refresh) userInfo:nil repeats:YES]; }
+- (void)stop { [_tm invalidate]; _tm = nil; }
+- (void)cmd:(uint32_t)c {
+    MRSendFn f = (MRSendFn)M12MR("MRMediaRemoteSendCommand");
+    if (f) f(c, nil);
+    M12Dbg(@"medya komutu %u (%@)", c, f ? @"gonderildi" : @"MediaRemote yok");
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self refresh]; });
+}
+- (void)cmdPrev { [self cmd:5]; }
+- (void)cmdNext { [self cmd:4]; }
+- (void)cmdPlay { [self cmd:2]; }
+- (void)refresh {
+    MRGetInfoFn f = (MRGetInfoFn)M12MR("MRMediaRemoteGetNowPlayingInfo");
+    if (!f) return;
+    __weak M12MediaPanel *ws = self;
+    f(dispatch_get_main_queue(), ^(CFDictionaryRef d) {
+        M12MediaPanel *s = ws; if (!s) return;
+        NSDictionary *i = (__bridge NSDictionary *)d;
+        NSString *t = i[@"kMRMediaRemoteNowPlayingInfoTitle"], *a = i[@"kMRMediaRemoteNowPlayingInfoArtist"];
+        NSData *ad = i[@"kMRMediaRemoteNowPlayingInfoArtworkData"];
+        double el = [i[@"kMRMediaRemoteNowPlayingInfoElapsedTime"] doubleValue], du = [i[@"kMRMediaRemoteNowPlayingInfoDuration"] doubleValue];
+        BOOL has = t.length > 0;
+        s->_none.hidden = has; s->_t.hidden = !has; s->_a.hidden = !has;
+        s->_t.text = t; s->_a.text = a;
+        s->_art.image = ad ? [UIImage imageWithData:ad] : nil;
+        CGFloat fw = (du > 1) ? s->_bar.bounds.size.width * MIN(MAX(el / du, 0), 1) : 0;
+        s->_fill.frame = CGRectMake(0, 0, fw, 4);
+    });
+    MRGetPlayFn g = (MRGetPlayFn)M12MR("MRMediaRemoteGetNowPlayingApplicationIsPlaying");
+    if (g) g(dispatch_get_main_queue(), ^(Boolean p) {
+        M12MediaPanel *s = ws; if (!s) return;
+        s->_playing = p;
+        CAShapeLayer *l = objc_getAssociatedObject(s->_play, &kSLKey);
+        CGFloat z = 30;
+        UIBezierPath *bp = [UIBezierPath bezierPath];
+        if (p) {
+            [bp appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(z * .15, z * .1, z * .25, z * .8) cornerRadius:2]];
+            [bp appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(z * .6, z * .1, z * .25, z * .8) cornerRadius:2]];
+        } else {
+            [bp moveToPoint:CGPointMake(z * .2, z * .1)]; [bp addLineToPoint:CGPointMake(z * .9, z * .5)]; [bp addLineToPoint:CGPointMake(z * .2, z * .9)]; [bp closePath];
+        }
+        l.path = bp.CGPath;
+    });
+}
+@end
+
+static UIView *M12ConnPanel(void) {
+    UIVisualEffectView *p = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
+    p.layer.cornerRadius = 34; p.layer.masksToBounds = YES;
+    NSArray *names = @[M12L(@"Wi-Fi"), M12L(@"Bluetooth"), M12L(@"Cellular"), M12L(@"Control Center Settings")];
+    NSArray *kinds = @[@"conn", @"btn", @"cell", @"plus"];
+    for (int i = 0; i < 4; i++) {
+        UIButton *b = M12CCIcon(kinds[i], 11 + i, @selector(connTap:), NO);
+        b.tag = 11 + i;
+        b.backgroundColor = [UIColor colorWithWhite:1 alpha:0.14];
+        b.layer.cornerRadius = 30;
+        b.frame = CGRectMake(0, 0, 60, 60);
+        for (CALayer *l in b.layer.sublayers) if ([l isKindOfClass:[CAShapeLayer class]]) { l.frame = CGRectMake(18, 18, 24, 24); ((CAShapeLayer *)l).strokeColor = [UIColor whiteColor].CGColor; }
+        UILabel *t = [[UILabel alloc] init]; t.text = names[i]; t.textColor = [UIColor colorWithWhite:1 alpha:0.85];
+        t.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium]; t.textAlignment = NSTextAlignmentCenter; t.numberOfLines = 2; t.tag = 100 + i;
+        [p.contentView addSubview:b]; [p.contentView addSubview:t];
+    }
+    return p;
+}
+static void M12ConnLayout(UIView *p) {
+    CGFloat w = p.bounds.size.width, h = p.bounds.size.height;
+    UIView *cv = ((UIVisualEffectView *)p).contentView;
+    for (int i = 0; i < 4; i++) {
+        UIView *b = [cv viewWithTag:11 + i], *t = [cv viewWithTag:100 + i];
+        CGFloat cx = (i % 2 == 0) ? w * 0.28 : w * 0.72, cy = h * 0.28 + (i / 2) * h * 0.30;
+        b.center = CGPointMake(cx, cy);
+        t.frame = CGRectMake(cx - 55, cy + 36, 110, 34);
+    }
+}
+
 // Ust kose "+" ve guc/kapat, sag kenarda dikey sayfa seridi (iOS 18)
+static void M12CCPaintStrip(NSArray *ex, NSInteger sel) {
+    for (NSInteger i = 2; i < 5; i++) {
+        UIButton *b = ex[i];
+        CAShapeLayer *sl = objc_getAssociatedObject(b, "m12sl");
+        BOOL on = (i - 2 == sel);
+        sl.strokeColor = [UIColor colorWithWhite:1 alpha:on ? 1.0 : 0.55].CGColor;
+        if (i == 2) sl.fillColor = on ? [UIColor whiteColor].CGColor : nil;
+        else if (i == 3) sl.fillColor = [UIColor colorWithWhite:1 alpha:on ? 1.0 : 0.55].CGColor;
+    }
+}
+static void M12CCSetPage(UIView *v, NSInteger p, BOOL anim) {
+    NSArray *ex = objc_getAssociatedObject(v, "m12ccex");
+    NSArray *pn = objc_getAssociatedObject(v, &kPagesKey);
+    UIView *coll = objc_getAssociatedObject(v, &kCollKey);
+    if (!ex || !pn) return;
+    objc_setAssociatedObject(v, &kPageNoKey, @(p), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    M12CCPaintStrip(ex, p);
+    for (NSInteger i = 0; i < 2; i++) { UIView *pv = pn[i]; if (p == i + 1) pv.hidden = NO; if (p != i + 1 && [pv respondsToSelector:@selector(stop)]) [(id)pv stop]; }
+    if (p == 1) [(M12MediaPanel *)pn[0] start];
+    void (^ap)(void) = ^{
+        coll.alpha = (p == 0) ? 1 : 0;
+        for (NSInteger i = 0; i < 2; i++) { UIView *pv = pn[i]; pv.alpha = (p == i + 1) ? 1 : 0; pv.transform = (p == i + 1) ? CGAffineTransformIdentity : CGAffineTransformMakeScale(0.94, 0.94); }
+    };
+    void (^done)(BOOL) = ^(BOOL f) { for (NSInteger i = 0; i < 2; i++) { UIView *pv = pn[i]; pv.hidden = (p != i + 1); } };
+    if (anim) [UIView animateWithDuration:0.32 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:ap completion:done];
+    else { ap(); done(YES); }
+}
+void M12CCSetPageExt(UIView *v, NSInteger p, BOOL a) { M12CCSetPage(v, p, a); }
 static void M12CCExtras(UIView *v, CGFloat top) {
     NSMutableArray *ex = objc_getAssociatedObject(v, "m12ccex");
     if (!ex) {
         ex = [NSMutableArray array];
         [ex addObject:M12CCIcon(@"plus", 1, @selector(shortcut:), NO)];
         [ex addObject:M12CCIcon(@"power", 0, @selector(close:), NO)];
-        [ex addObject:M12CCIcon(@"heart", 5, @selector(shortcut:), YES)];
-        [ex addObject:M12CCIcon(@"note", 2, @selector(shortcut:), NO)];
-        [ex addObject:M12CCIcon(@"home", 3, @selector(shortcut:), NO)];
-        [ex addObject:M12CCIcon(@"conn", 4, @selector(shortcut:), NO)];
+        [ex addObject:M12CCIcon(@"heart", 5, @selector(page:), YES)];
+        [ex addObject:M12CCIcon(@"note", 2, @selector(page:), NO)];
+        [ex addObject:M12CCIcon(@"conn", 4, @selector(page:), NO)];
+        M12MediaPanel *mp = [[M12MediaPanel alloc] init];
+        UIView *cp = M12ConnPanel();
+        mp.alpha = 0; cp.alpha = 0; mp.hidden = YES; cp.hidden = YES;
+        [v addSubview:mp]; [v addSubview:cp];
+        objc_setAssociatedObject(v, &kPagesKey, @[mp, cp], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         for (UIView *b in ex) [v addSubview:b];
         objc_setAssociatedObject(v, "m12ccex", ex, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         UITapGestureRecognizer *tp = [[UITapGestureRecognizer alloc] initWithTarget:[M12CCCloser class] action:@selector(vtap:)];
         tp.cancelsTouchesInView = NO;
         [v addGestureRecognizer:tp];
+        M12CCPaintStrip(ex, 0);
     }
     CGFloat W = v.bounds.size.width, H = v.bounds.size.height;
     CGFloat by = top + 8;
     ((UIView *)ex[0]).frame = CGRectMake(18, by, 44, 44);
     ((UIView *)ex[1]).frame = CGRectMake(W - 62, by, 44, 44);
-    CGFloat sy = H * 0.5 - 92;
-    for (int i = 2; i < 6; i++) ((UIView *)ex[i]).frame = CGRectMake(W - 33, sy + (i - 2) * 40, 30, 36);
+    CGFloat sy = H * 0.5 - 60;
+    for (int i = 2; i < 5; i++) ((UIView *)ex[i]).frame = CGRectMake(W - 33, sy + (i - 2) * 40, 30, 36);
+    NSArray *pn = objc_getAssociatedObject(v, &kPagesKey);
+    CGRect pf = CGRectMake(20, top + 66, W - 62, MIN(H - top - 130, 470));
+    for (UIView *pv in pn) { CGAffineTransform t = pv.transform; pv.transform = CGAffineTransformIdentity; pv.frame = pf; pv.transform = t; }
+    M12ConnLayout(pn[1]);
+    for (UIView *pv in pn) [v bringSubviewToFront:pv];
     for (UIView *b in ex) [v bringSubviewToFront:b];
 }
 
@@ -1824,7 +2046,9 @@ static BOOL gCCChevronByClass = NO;
 %hook CCUIModularControlCenterOverlayViewController
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
-    [[(UIViewController *)self view] setNeedsLayout];
+    UIView *vv = [(UIViewController *)self view];
+    M12CCSetPageExt(vv, 0, NO);
+    [vv setNeedsLayout];
 }
 - (void)viewDidLayoutSubviews {
     %orig;
@@ -1870,6 +2094,7 @@ static BOOL gCCChevronByClass = NO;
         UIView *coll = nil;
         for (UIView *s in sc.subviews) { for (UIView *t in s.subviews) if ([NSStringFromClass([t class]) rangeOfString:@"ModuleCollection"].location != NSNotFound) { coll = t; break; } if (coll) break; }
         if (coll && coll.superview && coll.bounds.size.height > 50) {
+            objc_setAssociatedObject(v, &kCollKey, coll, OBJC_ASSOCIATION_ASSIGN);
             coll.transform = CGAffineTransformIdentity;
             CGFloat s = 0.88;
             CGPoint o = [coll.superview convertPoint:CGPointZero toView:sc];   // kolleksiyon ust kabinin sc icindeki konumu
