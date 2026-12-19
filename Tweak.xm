@@ -1592,6 +1592,7 @@ static void InitAOD(void) {
 // iOS 18 Kontrol Merkezi: kapatma oku
 @interface M12CCCloser : NSObject
 + (void)close:(id)sender;
++ (void)shortcut:(UIButton *)b;
 @end
 @implementation M12CCCloser
 + (void)close:(id)sender {
@@ -1605,7 +1606,55 @@ static void InitAOD(void) {
     else if (c && [c respondsToSelector:b]) ((void (*)(id, SEL, BOOL, id))objc_msgSend)(c, b, YES, nil);
     else M12Dbg(@"Kontrol Merkezi kapatma metodu bulunamadi (kontrolcu=%@)", c);
 }
+// tag: 1 = modul ekle (Ayarlar > Kontrol Merkezi), 2 = Muzik, 3 = Ev, 4 = Wi-Fi ayarlari
++ (void)shortcut:(UIButton *)b {
+    NSArray *urls = @[@"prefs:root=ControlCenter&path=CUSTOMIZE_CONTROLS", @"music://", @"x-hm://", @"prefs:root=WIFI"];
+    NSInteger i = b.tag - 1;
+    if (i < 0 || i >= (NSInteger)urls.count) return;
+    NSURL *u = [NSURL URLWithString:urls[i]];
+    [self close:nil];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+    });
+}
 @end
+
+static UIButton *M12CCRoundBtn(NSString *title, CGFloat fs, NSInteger tag, SEL sel) {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+    b.tag = tag;
+    b.frame = CGRectMake(0, 0, 36, 36);
+    b.layer.cornerRadius = 18;
+    b.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.45];
+    [b setTitle:title forState:UIControlStateNormal];
+    [b setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    b.titleLabel.font = [UIFont systemFontOfSize:fs weight:UIFontWeightSemibold];
+    [b addTarget:[M12CCCloser class] action:sel forControlEvents:UIControlEventTouchUpInside];
+    return b;
+}
+
+// Ust kose "+" ve "x", sag kenarda kisayol seridi (iOS 18)
+static void M12CCExtras(UIView *v, CGFloat top) {
+    NSMutableArray *ex = objc_getAssociatedObject(v, "m12ccex");
+    if (!ex) {
+        ex = [NSMutableArray array];
+        [ex addObject:M12CCRoundBtn(@"+", 26, 1, @selector(shortcut:))];
+        [ex addObject:M12CCRoundBtn(@"\u2715", 15, 0, @selector(close:))];
+        [ex addObject:M12CCRoundBtn(@"\u266A", 17, 2, @selector(shortcut:))];
+        [ex addObject:M12CCRoundBtn(@"\u2302", 20, 3, @selector(shortcut:))];
+        [ex addObject:M12CCRoundBtn(@"((\u2022))", 12, 4, @selector(shortcut:))];
+        for (UIView *b in ex) [v addSubview:b];
+        objc_setAssociatedObject(v, "m12ccex", ex, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    CGFloat W = v.bounds.size.width, H = v.bounds.size.height;
+    ((UIView *)ex[0]).frame = CGRectMake(14, top - 2, 36, 36);
+    ((UIView *)ex[1]).frame = CGRectMake(W - 50, top - 2, 36, 36);
+    CGFloat sy = H * 0.5 - 60;
+    for (int i = 2; i < 5; i++) {
+        ((UIView *)ex[i]).frame = CGRectMake(W - 41, sy + (i - 2) * 46, 34, 34);
+        ((UIView *)ex[i]).layer.cornerRadius = 17;
+    }
+    for (UIView *b in ex) [v bringSubviewToFront:b];
+}
 
 static const void *kCCChevKey = &kCCChevKey;
 static UIImpactFeedbackGenerator *gCCGen;
@@ -1704,21 +1753,23 @@ static BOOL gCCChevronByClass = NO;
     b.frame = CGRectMake((v.bounds.size.width - 60) / 2.0, top, 60, 30);
     b.hidden = NO;
     [v bringSubviewToFront:b];
-    // iOS 18 gibi: icerik biraz kucuk ve ustte. Mevcut donusumu sifirlayip gercek yerlesimi olc.
+    M12CCExtras(v, top);
+    // iOS 18 gibi: modul kolleksiyonu biraz kucuk, ustte ve solda (sag kenarda serit icin yer kalir).
+    // Sistemin sunum animasyonu CCUIScrollView'u oynattigi icin onunla oynamiyoruz; sadece kolleksiyona donusum veriyoruz.
     UIView *sc = nil;
     for (UIView *s in v.subviews) if ([NSStringFromClass([s class]) isEqualToString:@"CCUIScrollView"]) { sc = s; break; }
-    if (sc && v.bounds.size.height > 100) {
+    if (sc) {
         UIView *coll = nil;
         for (UIView *s in sc.subviews) { for (UIView *t in s.subviews) if ([NSStringFromClass([t class]) rangeOfString:@"ModuleCollection"].location != NSNotFound) { coll = t; break; } if (coll) break; }
-        sc.transform = CGAffineTransformIdentity;
-        if (coll) {
-            CGRect cf = [coll convertRect:coll.bounds toView:v];
-            CGFloat s = 0.88, cy = CGRectGetMidY(sc.frame);
-            CGFloat target = top + 46;
-            CGFloat ty = target - cy - (cf.origin.y - cy) * s;
-            sc.transform = CGAffineTransformTranslate(CGAffineTransformMakeScale(s, s), 0, ty / s);
+        if (coll && coll.superview && coll.bounds.size.height > 50) {
+            coll.transform = CGAffineTransformIdentity;
+            CGFloat s = 0.84;
+            CGPoint o = [coll.superview convertPoint:CGPointZero toView:sc];   // kolleksiyon ust kabinin sc icindeki konumu
+            CGFloat target = top + 46 - o.y;                                    // ust kabin koordinatinda hedef ust kenar
+            CGFloat ty = target - (coll.center.y - s * coll.bounds.size.height / 2.0);
+            coll.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(s, s), CGAffineTransformMakeTranslation(-14, ty));
             static BOOL lg2;
-            if (!lg2) { lg2 = YES; M12Dbg(@"CC kaydirma: kolleksiyon=%@ scroll=%@ ty=%.1f", NSStringFromCGRect(cf), NSStringFromCGRect(sc.frame), ty); }
+            if (!lg2) { lg2 = YES; M12Dbg(@"CC kolleksiyon: frame=%@ center=%@ o=%@ ty=%.1f", NSStringFromCGRect(coll.bounds), NSStringFromCGPoint(coll.center), NSStringFromCGPoint(o), ty); }
         }
     }
     static BOOL lg3;
