@@ -25,6 +25,9 @@ Ayarlar -> Modern1218 uzerinden her sey ayarlanabilir.
   calisir (kilit ekrani gorunur kaldigi icin). Kendi sahte AOD'umuzla baska AOD tweakini ayni anda ACMA.
 - Kendi AOD ekranindaki saat/tarih artik tam beyaz.
 
+## 4.4.7
+- Kontrol Merkezi: boyut %88; ust ikonlar kenardan ayrildi; yan serit daha kucuk ve kenarda; dugmeler ek olarak ana gorunumdeki dokunma jestiyle de tetiklenir (dokunus yutulursa).
+
 ## 4.4.6
 - Kontrol Merkezi boyutu/konumu iPhone SE iOS 18 referansina gore: %76, ust kenar ~110pt, serit icerige yakin.
 

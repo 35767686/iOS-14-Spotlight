@@ -1594,6 +1594,7 @@ static UIImpactFeedbackGenerator *gCCGen;
 @interface M12CCCloser : NSObject
 + (void)close:(id)sender;
 + (void)shortcut:(UIButton *)b;
++ (void)vtap:(UITapGestureRecognizer *)g;
 @end
 @implementation M12CCCloser
 static void M12LogDismissSels(id obj) {
@@ -1627,6 +1628,7 @@ static BOOL M12TryDismiss(id o) {
     return NO;
 }
 + (void)close:(id)sender {
+    static CFTimeInterval last; CFTimeInterval nw = CACurrentMediaTime(); if (nw - last < 0.6) return; last = nw;
     M12Dbg(@"kapat dugmesine basildi (%@)", sender ? NSStringFromClass([sender class]) : @"kod");
     Class k = objc_getClass("SBControlCenterController");
     id c = nil;
@@ -1652,8 +1654,22 @@ static void M12LaunchApp(NSString *bid) {
     if ([a respondsToSelector:s]) { ((BOOL (*)(id, SEL, id, BOOL))objc_msgSend)(a, s, bid, NO); M12Dbg(@"uygulama acildi: %@", bid); }
     else M12OpenURLString([bid isEqualToString:@"com.apple.Music"] ? @"music://" : @"x-hm://");
 }
+// Dugmelerin dokunusu baska bir gorunum/jest tarafindan yutulursa diye: ana gorunumde bir dokunma jesti konumdan dugmeyi bulur
++ (void)vtap:(UITapGestureRecognizer *)g {
+    UIView *v = g.view;
+    NSArray *ex = objc_getAssociatedObject(v, "m12ccex");
+    CGPoint p = [g locationInView:v];
+    for (UIButton *b in ex) {
+        if (CGRectContainsPoint(CGRectInset(b.frame, -6, -6), p)) {
+            M12Dbg(@"jest ile dugme bulundu tag=%ld", (long)b.tag);
+            if (b.tag == 0) [self close:b]; else [self shortcut:b];
+            return;
+        }
+    }
+}
 // tag: 1 = modul ekle, 2 = Muzik, 3 = Ev, 4 = Wi-Fi ayarlari, 5 = favoriler (ana sayfa)
 + (void)shortcut:(UIButton *)b {
+    static CFTimeInterval lastS; CFTimeInterval nwS = CACurrentMediaTime(); if (nwS - lastS < 0.6) return; lastS = nwS;
     M12Dbg(@"kisayol dugmesi tag=%ld", (long)b.tag);
     if (!gCCGen) gCCGen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
     [gCCGen impactOccurred];
@@ -1718,6 +1734,7 @@ static UIButton *M12CCIcon(NSString *kind, NSInteger tag, SEL sel, BOOL selected
     if ([kind isEqualToString:@"note"]) sl.fillColor = [UIColor colorWithWhite:1 alpha:0.7].CGColor;
     sl.lineWidth = 2.0; sl.lineCap = kCALineCapRound; sl.lineJoin = kCALineJoinRound;
     [b.layer addSublayer:sl];
+    if (tag >= 2) { sl.frame = CGRectMake(3, 6, 24, 24); sl.transform = CATransform3DMakeScale(0.85, 0.85, 1); }
     [b addTarget:[M12CCCloser class] action:sel forControlEvents:UIControlEventTouchUpInside];
     return b;
 }
@@ -1735,13 +1752,16 @@ static void M12CCExtras(UIView *v, CGFloat top) {
         [ex addObject:M12CCIcon(@"conn", 4, @selector(shortcut:), NO)];
         for (UIView *b in ex) [v addSubview:b];
         objc_setAssociatedObject(v, "m12ccex", ex, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        UITapGestureRecognizer *tp = [[UITapGestureRecognizer alloc] initWithTarget:[M12CCCloser class] action:@selector(vtap:)];
+        tp.cancelsTouchesInView = NO;
+        [v addGestureRecognizer:tp];
     }
     CGFloat W = v.bounds.size.width, H = v.bounds.size.height;
     CGFloat by = top + 8;
-    ((UIView *)ex[0]).frame = CGRectMake(6, by, 44, 44);
-    ((UIView *)ex[1]).frame = CGRectMake(W - 50, by, 44, 44);
+    ((UIView *)ex[0]).frame = CGRectMake(18, by, 44, 44);
+    ((UIView *)ex[1]).frame = CGRectMake(W - 62, by, 44, 44);
     CGFloat sy = H * 0.5 - 92;
-    for (int i = 2; i < 6; i++) ((UIView *)ex[i]).frame = CGRectMake(W - 62, sy + (i - 2) * 46, 44, 44);
+    for (int i = 2; i < 6; i++) ((UIView *)ex[i]).frame = CGRectMake(W - 33, sy + (i - 2) * 40, 30, 36);
     for (UIView *b in ex) [v bringSubviewToFront:b];
 }
 
@@ -1851,11 +1871,11 @@ static BOOL gCCChevronByClass = NO;
         for (UIView *s in sc.subviews) { for (UIView *t in s.subviews) if ([NSStringFromClass([t class]) rangeOfString:@"ModuleCollection"].location != NSNotFound) { coll = t; break; } if (coll) break; }
         if (coll && coll.superview && coll.bounds.size.height > 50) {
             coll.transform = CGAffineTransformIdentity;
-            CGFloat s = 0.76;
+            CGFloat s = 0.88;
             CGPoint o = [coll.superview convertPoint:CGPointZero toView:sc];   // kolleksiyon ust kabinin sc icindeki konumu
-            CGFloat target = top + 86 - o.y;                                    // ust kabin koordinatinda hedef ust kenar
+            CGFloat target = top + 78 - o.y;                                    // ust kabin koordinatinda hedef ust kenar
             CGFloat ty = target - (coll.center.y - s * coll.bounds.size.height / 2.0);
-            coll.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(s, s), CGAffineTransformMakeTranslation(-6, ty));
+            coll.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(s, s), CGAffineTransformMakeTranslation(-8, ty));
             static BOOL lg2;
             if (!lg2) { lg2 = YES; M12Dbg(@"CC kolleksiyon: frame=%@ center=%@ o=%@ ty=%.1f", NSStringFromCGRect(coll.bounds), NSStringFromCGPoint(coll.center), NSStringFromCGPoint(o), ty); }
         }
