@@ -1591,6 +1591,7 @@ static void InitAOD(void) {
 
 // iOS 18 Kontrol Merkezi: kapatma oku
 static UIImpactFeedbackGenerator *gCCGen;
+static void M12ConnRefresh(UIView *p);
 @interface M12CCCloser : NSObject
 + (void)close:(id)sender;
 + (void)shortcut:(UIButton *)b;
@@ -1647,7 +1648,14 @@ static void M12OpenURLString(NSString *s) {
     Class ws = NSClassFromString(@"LSApplicationWorkspace");
     id w = (ws && [ws respondsToSelector:NSSelectorFromString(@"defaultWorkspace")]) ? ((id (*)(id, SEL))objc_msgSend)(ws, NSSelectorFromString(@"defaultWorkspace")) : nil;
     SEL sel = NSSelectorFromString(@"openSensitiveURL:withOptions:");
-    if (w && [w respondsToSelector:sel]) { ((BOOL (*)(id, SEL, id, id))objc_msgSend)(w, sel, u, nil); M12Dbg(@"URL acildi: %@", s); return; }
+    if (w && [w respondsToSelector:sel]) {
+        // log: bu cagri ana kanalda 10+ sn takiliyordu -> arka plan kuyrugunda calistir
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            ((BOOL (*)(id, SEL, id, id))objc_msgSend)(w, sel, u, nil);
+            M12Dbg(@"URL acildi: %@", s);
+        });
+        return;
+    }
     [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
 }
 static void M12LaunchApp(NSString *bid) {
@@ -1678,13 +1686,24 @@ static void M12LaunchApp(NSString *bid) {
     extern void M12CCSetPageExt(UIView *, NSInteger, BOOL);
     M12CCSetPageExt(b.superview, p, YES);
 }
+static id M12Sing(NSString *cls) {
+    Class k = NSClassFromString(cls); SEL s = NSSelectorFromString(@"sharedInstance");
+    return (k && [k respondsToSelector:s]) ? ((id (*)(id, SEL))objc_msgSend)(k, s) : nil;
+}
+static BOOL M12GetB(id o, NSString *g) { SEL s = NSSelectorFromString(g); return (o && [o respondsToSelector:s]) ? ((BOOL (*)(id, SEL))objc_msgSend)(o, s) : NO; }
+static void M12SetB(id o, NSString *st, BOOL v) { SEL s = NSSelectorFromString(st); if (o && [o respondsToSelector:s]) ((void (*)(id, SEL, BOOL))objc_msgSend)(o, s, v); }
 + (void)connTap:(UIButton *)b {
-    NSArray *u = @[@"prefs:root=WIFI", @"prefs:root=Bluetooth", @"prefs:root=MOBILE_DATA_SETTINGS_ID", @"prefs:root=ControlCenter"];
-    NSInteger i = b.tag - 11;
-    if (i < 0 || i >= (NSInteger)u.count) return;
-    NSString *s = u[i];
-    [self close:b];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ M12OpenURLString(s); });
+    M12Dbg(@"baglanti dugmesi tag=%ld", (long)b.tag);
+    if (!gCCGen) gCCGen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [gCCGen impactOccurred];
+    UIView *panel = b.superview.superview;
+    if (b.tag == 11) { id o = M12Sing(@"SBWiFiManager"); M12SetB(o, @"setWiFiEnabled:", !M12GetB(o, @"wiFiEnabled")); }
+    else if (b.tag == 12) {
+        dlopen("/System/Library/PrivateFrameworks/BluetoothManager.framework/BluetoothManager", RTLD_LAZY);
+        id o = M12Sing(@"BluetoothManager"); M12SetB(o, @"setEnabled:", !M12GetB(o, @"enabled"));
+    } else if (b.tag == 14) { id o = M12Sing(@"SBAirplaneModeController"); M12SetB(o, @"setInAirplaneMode:", !M12GetB(o, @"inAirplaneMode")); }
+    else if (b.tag == 13) { [self close:b]; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ M12OpenURLString(@"prefs:root=MOBILE_DATA_SETTINGS_ID"); }); return; }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ M12ConnRefresh(panel); });
 }
 // tag: 1 = modul ekle, 2 = Muzik, 3 = Ev, 4 = Wi-Fi ayarlari, 5 = favoriler (ana sayfa)
 + (void)shortcut:(UIButton *)b {
@@ -1695,7 +1714,7 @@ static void M12LaunchApp(NSString *bid) {
     if (b.tag == 5) return;
     [self close:b];
     NSInteger t = b.tag;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (t == 1) M12OpenURLString(@"prefs:root=ControlCenter&path=CUSTOMIZE_CONTROLS");
         else if (t == 2) M12LaunchApp(@"com.apple.Music");
         else if (t == 3) M12LaunchApp(@"com.apple.Home");
@@ -1738,6 +1757,10 @@ static UIButton *M12CCIcon(NSString *kind, NSInteger tag, SEL sel, BOOL selected
         [p moveToPoint:CGPointMake(4, 11)]; [p addLineToPoint:CGPointMake(12, 4)]; [p addLineToPoint:CGPointMake(20, 11)];
         [p addLineToPoint:CGPointMake(20, 20)]; [p addLineToPoint:CGPointMake(4, 20)]; [p closePath];
         [p moveToPoint:CGPointMake(10, 20)]; [p addLineToPoint:CGPointMake(10, 14)]; [p addLineToPoint:CGPointMake(14, 14)]; [p addLineToPoint:CGPointMake(14, 20)];
+    } else if ([kind isEqualToString:@"plane"]) {
+        fill = YES;
+        CGPoint pts[] = {{12,2},{14,9},{22,13},{22,15},{14,13},{13,19},{16,21},{16,22},{12,21},{8,22},{8,21},{11,19},{10,13},{2,15},{2,13},{10,9}};
+        [p moveToPoint:pts[0]]; for (int q = 1; q < 16; q++) [p addLineToPoint:pts[q]]; [p closePath];
     } else if ([kind isEqualToString:@"btn"]) {
         [p moveToPoint:CGPointMake(6, 8)]; [p addLineToPoint:CGPointMake(17, 16)]; [p addLineToPoint:CGPointMake(12, 20)]; [p addLineToPoint:CGPointMake(12, 4)]; [p addLineToPoint:CGPointMake(17, 8)]; [p addLineToPoint:CGPointMake(6, 16)];
     } else if ([kind isEqualToString:@"cell"]) {
@@ -1816,6 +1839,8 @@ static UIButton *M12Glyph(NSString *kind, SEL sel, id target, CGFloat sz) {
     if ((self = [super initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]])) {
         self.layer.cornerRadius = 34; self.layer.masksToBounds = YES;
         UIView *c = self.contentView;
+        UIView *tintv = [[UIView alloc] init]; tintv.backgroundColor = [UIColor colorWithWhite:0 alpha:0.30];
+        tintv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight; tintv.tag = 77; [c addSubview:tintv];
         _art = [[UIImageView alloc] init];
         _art.backgroundColor = [UIColor colorWithWhite:1 alpha:0.12];
         _art.layer.cornerRadius = 18; _art.layer.masksToBounds = YES; _art.contentMode = UIViewContentModeScaleAspectFill;
@@ -1832,6 +1857,13 @@ static UIButton *M12Glyph(NSString *kind, SEL sel, id target, CGFloat sz) {
         _play = M12Glyph(@"play", @selector(cmdPlay), self, 30);
         _next = M12Glyph(@"next", @selector(cmdNext), self, 24);
         [c addSubview:_prev]; [c addSubview:_play]; [c addSubview:_next];
+        dlopen("/System/Library/Frameworks/MediaPlayer.framework/MediaPlayer", RTLD_LAZY);
+        Class mvc = NSClassFromString(@"MPVolumeView");
+        if (mvc) {
+            UIView *vol = [[mvc alloc] initWithFrame:CGRectMake(0, 0, 200, 30)];
+            @try { [vol setValue:@NO forKey:@"showsRouteButton"]; } @catch (__unused NSException *e) {}
+            vol.tag = 78; [c addSubview:vol];
+        }
     }
     return self;
 }
@@ -1846,6 +1878,8 @@ static UIButton *M12Glyph(NSString *kind, SEL sel, id target, CGFloat sz) {
     _none.frame = CGRectMake(28, y + 6, w - 56, 24);
     _bar.frame = CGRectMake(28, y + 62, w - 56, 4);
     CGFloat by = y + 84;
+    UIView *vl = [self.contentView viewWithTag:78]; if (vl) vl.frame = CGRectMake(28, by + 62, w - 56, 30);
+    [self.contentView viewWithTag:77].frame = self.bounds;
     _prev.center = CGPointMake(w * 0.25, by + 22); _play.center = CGPointMake(w * 0.5, by + 22); _next.center = CGPointMake(w * 0.75, by + 22);
 }
 - (void)start { [self refresh]; if (!_tm) _tm = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(refresh) userInfo:nil repeats:YES]; }
@@ -1897,8 +1931,8 @@ static UIButton *M12Glyph(NSString *kind, SEL sel, id target, CGFloat sz) {
 static UIView *M12ConnPanel(void) {
     UIVisualEffectView *p = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
     p.layer.cornerRadius = 34; p.layer.masksToBounds = YES;
-    NSArray *names = @[M12L(@"Wi-Fi"), M12L(@"Bluetooth"), M12L(@"Cellular"), M12L(@"Control Center Settings")];
-    NSArray *kinds = @[@"conn", @"btn", @"cell", @"plus"];
+    NSArray *names = @[M12L(@"Wi-Fi"), M12L(@"Bluetooth"), M12L(@"Cellular"), M12L(@"Airplane Mode")];
+    NSArray *kinds = @[@"conn", @"btn", @"cell", @"plane"];
     for (int i = 0; i < 4; i++) {
         UIButton *b = M12CCIcon(kinds[i], 11 + i, @selector(connTap:), NO);
         b.tag = 11 + i;
@@ -1911,6 +1945,18 @@ static UIView *M12ConnPanel(void) {
         [p.contentView addSubview:b]; [p.contentView addSubview:t];
     }
     return p;
+}
+static void M12ConnRefresh(UIView *p) {
+    UIView *cv = ((UIVisualEffectView *)p).contentView;
+    BOOL wifi = M12GetB(M12Sing(@"SBWiFiManager"), @"wiFiEnabled");
+    dlopen("/System/Library/PrivateFrameworks/BluetoothManager.framework/BluetoothManager", RTLD_LAZY);
+    BOOL bt = M12GetB(M12Sing(@"BluetoothManager"), @"enabled");
+    BOOL air = M12GetB(M12Sing(@"SBAirplaneModeController"), @"inAirplaneMode");
+    BOOL st[4] = {wifi, bt, NO, air};
+    for (int i = 0; i < 4; i++) {
+        UIView *b = [cv viewWithTag:11 + i];
+        b.backgroundColor = st[i] ? (i == 3 ? [UIColor colorWithRed:1.0 green:0.62 blue:0.04 alpha:1] : [UIColor colorWithRed:0.04 green:0.52 blue:1.0 alpha:1]) : [UIColor colorWithWhite:1 alpha:0.18];
+    }
 }
 static void M12ConnLayout(UIView *p) {
     CGFloat w = p.bounds.size.width, h = p.bounds.size.height;
@@ -2107,6 +2153,7 @@ static void M12CCSetPage(UIView *v, NSInteger p, BOOL anim) {
     M12CCPaintStrip(ex, p);
     for (NSInteger i = 0; i < 2; i++) { UIView *pv = pn[i]; if (p == i + 1) pv.hidden = NO; if (p != i + 1 && [pv respondsToSelector:@selector(stop)]) [(id)pv stop]; }
     if (p == 1) [(M12MediaPanel *)pn[0] start];
+    if (p == 2) M12ConnRefresh(pn[1]);
     void (^ap)(void) = ^{
         coll.alpha = (p == 0) ? 1 : 0;
         for (NSInteger i = 0; i < 2; i++) { UIView *pv = pn[i]; pv.alpha = (p == i + 1) ? 1 : 0; pv.transform = (p == i + 1) ? CGAffineTransformIdentity : CGAffineTransformMakeScale(0.94, 0.94); }
@@ -2289,13 +2336,22 @@ static BOOL gCCChevronByClass = NO;
         if (coll && coll.superview && coll.bounds.size.height > 50) {
             objc_setAssociatedObject(v, &kCollKey, coll, OBJC_ASSOCIATION_ASSIGN);
             coll.transform = CGAffineTransformIdentity;
-            CGFloat s = 1.14;   // iOS 12'de moduller kolleksiyonun icinde ~%76 genislikte; iOS 18'deki gibi ~%90 olsun
-            CGPoint o = [coll.superview convertPoint:CGPointZero toView:v];    // kaydirma/animasyon dahil gercek ekran konumu
-            CGFloat target = top + 74 - o.y;                                    // ust kabin koordinatinda hedef ust kenar
-            CGFloat ty = target - (coll.center.y - s * coll.bounds.size.height / 2.0);
-            coll.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(s, s), CGAffineTransformMakeTranslation(-7, ty));
+            // gercek modul sinirlari (kolleksiyon donusumsuzken) -> ekrana sigdir
+            NSMutableArray *cs = [NSMutableArray array]; M12CCCollect(coll, 0, cs);
+            CGRect U = CGRectNull;
+            for (UIView *c in cs) { CGRect r = [c.superview convertRect:c.frame toView:v]; if (r.size.width > 20) U = CGRectUnion(U, r); }
+            CGFloat W = v.bounds.size.width;
+            CGFloat tl = 20, tr = W - 40, s = 1.0, tx = 0, ty = 0;
+            CGPoint cc = [coll.superview convertPoint:coll.center toView:v];
+            if (!CGRectIsNull(U) && U.size.width > 50) {
+                s = MIN(MAX((tr - tl) / U.size.width, 0.7), 1.08);
+                tx = tl - cc.x - s * (U.origin.x - cc.x);
+                ty = (top + 74) - cc.y - s * (U.origin.y - cc.y);
+            }
+            coll.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(s, s), CGAffineTransformMakeTranslation(tx, ty));
+            CGPoint o = U.origin;
             static BOOL lg2;
-            if (!lg2) { lg2 = YES; M12Dbg(@"CC kolleksiyon: frame=%@ center=%@ o=%@ ty=%.1f", NSStringFromCGRect(coll.bounds), NSStringFromCGPoint(coll.center), NSStringFromCGPoint(o), ty); }
+            if (!lg2) { lg2 = YES; M12Dbg(@"CC kolleksiyon: U=%@ s=%.2f tx=%.1f ty=%.1f", NSStringFromCGRect(U), s, tx, ty); }
         }
     }
     static BOOL lg3;
