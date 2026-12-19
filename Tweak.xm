@@ -1741,7 +1741,7 @@ static void M12CCExtras(UIView *v, CGFloat top) {
     ((UIView *)ex[0]).frame = CGRectMake(6, by, 44, 44);
     ((UIView *)ex[1]).frame = CGRectMake(W - 50, by, 44, 44);
     CGFloat sy = H * 0.5 - 92;
-    for (int i = 2; i < 6; i++) ((UIView *)ex[i]).frame = CGRectMake(W - 40, sy + (i - 2) * 46, 44, 44);
+    for (int i = 2; i < 6; i++) ((UIView *)ex[i]).frame = CGRectMake(W - 62, sy + (i - 2) * 46, 44, 44);
     for (UIView *b in ex) [v bringSubviewToFront:b];
 }
 
@@ -1851,11 +1851,11 @@ static BOOL gCCChevronByClass = NO;
         for (UIView *s in sc.subviews) { for (UIView *t in s.subviews) if ([NSStringFromClass([t class]) rangeOfString:@"ModuleCollection"].location != NSNotFound) { coll = t; break; } if (coll) break; }
         if (coll && coll.superview && coll.bounds.size.height > 50) {
             coll.transform = CGAffineTransformIdentity;
-            CGFloat s = 0.80;
+            CGFloat s = 0.76;
             CGPoint o = [coll.superview convertPoint:CGPointZero toView:sc];   // kolleksiyon ust kabinin sc icindeki konumu
-            CGFloat target = top + 60 - o.y;                                    // ust kabin koordinatinda hedef ust kenar
+            CGFloat target = top + 86 - o.y;                                    // ust kabin koordinatinda hedef ust kenar
             CGFloat ty = target - (coll.center.y - s * coll.bounds.size.height / 2.0);
-            coll.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(s, s), CGAffineTransformMakeTranslation(0, ty));
+            coll.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(s, s), CGAffineTransformMakeTranslation(-6, ty));
             static BOOL lg2;
             if (!lg2) { lg2 = YES; M12Dbg(@"CC kolleksiyon: frame=%@ center=%@ o=%@ ty=%.1f", NSStringFromCGRect(coll.bounds), NSStringFromCGPoint(coll.center), NSStringFromCGPoint(o), ty); }
         }
