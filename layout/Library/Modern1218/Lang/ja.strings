@@ -178,3 +178,8 @@
 "Ocean" = "オーシャン";
 "Customize" = "カスタマイズ";
 "Lock Screen" = "ロック画面";
+"Not Playing" = "再生停止中";
+"Wi-Fi" = "Wi-Fi";
+"Bluetooth" = "Bluetooth";
+"Cellular" = "モバイル通信";
+"Control Center Settings" = "コントロールセンター設定";
